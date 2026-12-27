@@ -4,7 +4,7 @@
 
 项目的重点是让同一套流程用于**多个作品的人物和多种主题场景**，尽量减少事实混入、换装污染、动作与镜头争夺构图、光照矛盾等问题。默认画面是 `1girl, solo`；这里的“多人物”指人物池的覆盖范围，不能理解为已经解决多人同框、人物间属性绑定或复杂互动。
 
-公开版只提供本地出图。自动发布、社交平台登录、排期、启动任务、跨次人物轮换池、长期黑名单、人物资料磁盘缓存和历史迁移处理均不包含在本仓库中。本次任务的提示词、证据、seed、候选、评分和实际提交工作流保存在当前输出目录中，方便复现和微调；不作为下一次运行的历史输入。
+公开版只提供本地出图。自动发布、社交平台登录、排期、启动任务、跨次人物轮换池、长期黑名单、人物资料磁盘缓存和历史迁移处理均不包含在本仓库中。本次任务的提示词、证据、seed、候选、评分和实际提交工作流保存在当前输出目录中，方便复现和微调；这些生成记录不作为下一轮的提示词输入。自动选角另有短期冷却记录，详见 [数据与凭据边界](SECURITY.md)。
 
 ## 实图示例
 
@@ -142,6 +142,8 @@ python -c "from transformers import pipeline; pipeline('image-classification', m
 
 ## 如何出图
 
+另有[多模型场景入口](docs/SCENE_STUDIO.md)：运行 `python custom_entry.py --studio --choose --dry-run` 可先选路线和画风、预览对应的写作要求。入口提供 26 条路线，包括 Anima、MOSS、Krea、双采、布局及 XL 人物路线；同一简报按各自底模分段写作，旧稿可回放。XL 只有用 `--character` 指定人物，且登记了匹配底模的本机人物 LoRA 后才可选。按需准备相应 ComfyUI 节点和权重；下方原入口仍按原有规则生成。
+
 **自选入口：**
 
 ```powershell
@@ -152,10 +154,15 @@ python custom_entry.py
 
 菜单顺序是：工作流 → 权重 → KSampler 组合（仅 `api`）→ 画风组合 → 人物和作品中英文标签、外观版本 → 18 主题之一 → 背景来源 → 1 张或五选一 → 起始 seed。支持不加画风标签、指定组合或随机；起始 seed 留空则随机，五选一指定 seed 时连续 `+1`。当前 seed 范围是 `0..2147483647`，连续候选也必须在范围内。完整用法见 [`docs/CUSTOM_ENTRY.md`](docs/CUSTOM_ENTRY.md)。
 
+**人物 LoRA 与社区查询：** 公开版默认关闭社区联网。配置 ComfyUI 后，可按 [操作说明](docs/SCENE_STUDIO.md#社区人物-lora) 开启。人物范围按实际底模、角色和作品分别判断，超出原生范围必须同时满足社区可核实 20 名不同人物和当前角色权重校验通过。模型权重、社区索引和第三方插件不随仓库分发。详见 [第三方说明](THIRD_PARTY_NOTICES.md)。
+
 **自动本地出图入口：**
+
+随机运行时默认约 1/3 的任务尝试[多模型自动生产池](docs/SCENE_STUDIO.md)，其余沿用 Anima 的两条工作流。新路线包括 MOSS、Krea、Gem、双采与需人物 LoRA 的 XL。程序先检查人物资格、模型和节点，再按实际底模写作。指定 `--workflow api` 或 `--workflow anima_flow` 可固定使用原有链路。
 
 ```powershell
 python pipeline_character.py --dry-run
+python pipeline_character.py --workflow moss_anima38 --dry-run
 python pipeline_character.py --workflow api --count 1 --theme 和服
 python pipeline_character.py --workflow anima_flow --count 5 --route deepseek
 ```

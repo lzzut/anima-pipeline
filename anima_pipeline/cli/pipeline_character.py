@@ -565,12 +565,15 @@ def _build_all_channel_prompts(
     return rows
 
 
-def select_auto_character(workflow, output_dir, *, theme=None):
+def select_auto_character(workflow, output_dir, *, theme=None, scene_routes=None, scene_seed=0):
+    from anima_pipeline.cli import scene_production
     """Bounded local selection: up to three gate attempts per evidence candidate."""
     from anima_pipeline.characters.anima_character_card import CandidateBudget
     from anima_pipeline.characters.character_gate import accepts, canonical_tag
 
     budget = CandidateBudget()
+    scope_options = list(scene_routes or ())
+    scope_hint = scene_production.roster_hint(scope_options)
     excluded, attempts = [], []
     reject_reason = ""
     audit_dir = Path(output_dir) / "数据" / "提示词会话"
@@ -579,7 +582,7 @@ def select_auto_character(workflow, output_dir, *, theme=None):
             candidate = ask_ai_character(
                 excluded,
                 target_model=WORKFLOW_MODEL_INFO[workflow]["label"],
-                range_hint=_model_range_hint(workflow),
+                range_hint=_model_range_hint(workflow) + scope_hint,
                 reject_reason=reject_reason,
                 allow_seasonal=True,
             )
@@ -605,6 +608,13 @@ def select_auto_character(workflow, output_dir, *, theme=None):
                 theme=candidate["theme"],
                 llm_debut=candidate.get("debut_date") or candidate.get("debut_year"),
             )
+            if ok or scene_production.policy.matches_gate_exception(reason):
+                original_ok = ok
+                ok, reason, approved_routes = scene_production.admit(
+                    scope_options, candidate, scene_seed, ok, reason, legacy=workflow)
+                if ok:
+                    candidate["_scene_routes"] = approved_routes
+                    candidate["_require_identity"] = not original_ok
             attempts.append(
                 {
                     "status": "gate_passed" if ok else "gate_rejected",
@@ -643,18 +653,45 @@ def select_auto_character(workflow, output_dir, *, theme=None):
 
 def run_auto(*, workflow=None, count=5, theme=None, route="mixed", seed=None, dry_run=False):
     from anima_pipeline.rendering import comfy_runner as cr
+    from anima_pipeline.cli import scene_production
 
-    workflow = workflow or cr.choose_workflow()
-    if workflow not in _cfg.WORKFLOW_POOL or count not in (1, 5):
-        raise ValueError("工作流必须为 api/anima_flow，张数必须为 1 或 5。")
+    if count not in (1, 5):
+        raise ValueError("候选数必须为 1 或 5。")
+    requested = workflow if workflow and workflow not in _cfg.WORKFLOW_POOL else None
+    scene_seed = seed if seed is not None else random.randint(1, _cfg.seed_max_for("api") - count * 2)
+    scene_routes = [] if workflow in _cfg.WORKFLOW_POOL else scene_production.route_order(scene_seed, requested)
+    workflow = ("api" if requested else workflow) or cr.choose_workflow()
     if dry_run:
+        if scene_routes:
+            print(f"[dry-run] 候选路线：{', '.join(scene_routes)}；种子 {scene_seed}，检查人物卡、LoRA、模型节点和评分。")
+            if requested:
+                return None
         print(
             f"[dry-run] 本地自动选角 → 人物预检 → 提示词设计/审查 → {workflow} → {count} 张 → 本地美学选图；背景 {route}。"
         )
         return None
     configure_client()
     output_dir = new_run_dir("automatic")
-    candidate, session = select_auto_character(workflow, output_dir, theme=theme)
+    candidate, session = select_auto_character(workflow, output_dir, theme=theme,
+                                              scene_routes=scene_routes, scene_seed=scene_seed)
+    scene_routes = candidate.get("_scene_routes", scene_routes)
+    if scene_routes:
+        def write_scene(instruction):
+            answer, _, _ = _run_agent_loop(instruction, 8192, None, "SceneProduction",
+                                           reasoning_effort="high", model=DEEPSEEK_MODEL)
+            return answer
+
+        previous_source = _cfg.SCENE_CONTENT_SOURCE
+        try:
+            _cfg.SCENE_CONTENT_SOURCE = route
+            prepared = scene_production.run(
+                candidate, session.audit["fact_card"], routes=scene_routes, seed=scene_seed,
+                count=count, output=output_dir, writer=write_scene, scorer=cr._score_image,
+                required=bool(requested or candidate.get("_require_identity")))
+        finally:
+            _cfg.SCENE_CONTENT_SOURCE = previous_source
+        if prepared is not None:
+            return cr.GenResult([prepared["winner"]], candidates=prepared["candidates"])
     from anima_pipeline.cli import custom_entry
 
     character = {
@@ -688,7 +725,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Anima 本地自动选角和出图；每次命令只运行一个任务。"
     )
-    parser.add_argument("--workflow", choices=["random", "api", "anima_flow"], default="random")
+    parser.add_argument("--workflow", choices=["random", *_cfg.WORKFLOW_POOL, *_cfg.SCENE_PRODUCTION_POOL], default="random")
     parser.add_argument("--count", type=int, choices=[1, 5], default=5)
     parser.add_argument("--theme", choices=list(_cfg.LOCAL_THEMES))
     parser.add_argument("--route", choices=["mixed", "deepseek", "fixed"], default="mixed")

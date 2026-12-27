@@ -30,6 +30,13 @@ WORKFLOW_PATH = str(WORKFLOW_DIR / "workflow_api.json")
 WORKFLOW_ANIMA_FLOW_PATH = str(WORKFLOW_DIR / "workflow_anima_flow.json")
 CLIP_SKIP = -2
 WORKFLOW_POOL = ["api", "anima_flow"]
+SCENE_PRODUCTION_POOL = (
+    "moss_anima38", "moss_anima29", "moss-gem", "moss-krea", "anima29_krea",
+    "gem", "moss_anime_turbo", "krea_style_lora", "nova_xl", "animagine_xl",
+)
+SCENE_PRODUCTION_SHARE = 1 / 3
+SCENE_PRODUCTION_REPAIRS = 1
+SCENE_PRODUCTION_URL = os.getenv("SCENE_COMFY_URL", COMFY_URL)
 ANIMA_UNET_INT8 = "Anima-2.9B-preview-v1_int8_convrot.safetensors"
 ANIMA_UNET_NATIVE = "Anima-2.9B-preview-v1.safetensors"
 ANIMA_UNET = ANIMA_UNET_INT8

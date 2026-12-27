@@ -65,6 +65,7 @@ def save_json(path, data):
 
 
 def list_models():
+    print("\n多模型、双采或 LoRA：python custom_entry.py --studio --choose（XL 追加 --character 角色名）")
     print("\n可选模型：")
     for i, (key, name, desc) in enumerate(SYSTEM_MODELS, 1):
         info = cfg.WORKFLOW_MODEL_INFO.get(key, {})
@@ -371,6 +372,14 @@ def generate(
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if list(argv[:1]) == ["--studio"]:
+        from anima_pipeline.cli import scene_cli
+        from anima_pipeline.prompting import scene_studio
+        raise SystemExit(scene_cli.main(
+            argv[1:], studio=scene_studio, pipeline=_pipeline, scorer=cr._score_image,
+            default_url=os.getenv("SCENE_COMFY_URL", cfg.COMFY_URL),
+            output_dir=os.path.join(BASE, "output", "scene_studio"),
+        ))
     dry = "--dry-run" in argv
     if "--list" in argv:
         list_models()

@@ -7,6 +7,8 @@
 *cookie*
 *session*.json
 user_settings.json
+/scene_loras/
+/tests/
 # Generated images, evidence and machine-specific runtime state
 output/
 logs/
