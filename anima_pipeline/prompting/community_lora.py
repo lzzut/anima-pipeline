@@ -9,12 +9,12 @@ import re
 import struct
 import time
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
 from uuid import uuid4
 
 import httpx
 
 from anima_pipeline import config as cfg
+from . import lora_transport as transport
 from .community_match import candidates, unique_count
 from .model_scope import identity_key
 
@@ -25,9 +25,9 @@ FAMILIES = {
     "Illustrious": ("nova_xl",),
     "SDXL 1.0": ("animagine_xl",),
 }
-ENDPOINT = "https://civitai.com/api/v1/models"
+ENDPOINT = "/api/v1/models"
 CACHE_TTL = 86400
-MAX_FILE = 512 * 1024 * 1024
+MAX_FILE = transport.MAX_FILE
 
 
 def cache_root():
@@ -45,7 +45,7 @@ def _snapshot_path(family):
 def snapshot(family):
     try:
         value = json.loads(_snapshot_path(family).read_text(encoding="utf8"))
-        if (value["family"] != family or value["version"] != 2
+        if (value["family"] != family or value["version"] != 3
                 or not 0 <= time.time() - value["fetched"] < CACHE_TTL):
             return {}
         return value["records"]
@@ -58,9 +58,9 @@ def refresh(client, family, *, pages=3):
     params = {"types": "LORA", "tag": "character", "baseModels": family, "limit": 100, "nsfw": "false"}
     seen = set()
     for _ in range(min(6, max(1, pages))):
-        result = client.get(ENDPOINT, params=params)
-        result.raise_for_status()
-        body = result.json()
+        body = transport.request_json(client, transport.CIVIT, ENDPOINT, params)
+        if not isinstance(body, dict):
+            raise ValueError("社区索引不是对象")
         items = body["items"]
         if not isinstance(items, list):
             raise ValueError("invalid community response")
@@ -74,7 +74,7 @@ def refresh(client, family, *, pages=3):
     path = _snapshot_path(family)
     path.parent.mkdir(exist_ok=True, parents=True)
     temp = path.with_suffix("." + uuid4().hex + ".tmp")
-    temp.write_text(json.dumps(dict(version=2, family=family, fetched=time.time(), records=records),
+    temp.write_text(json.dumps(dict(version=3, family=family, fetched=time.time(), records=records),
                                ensure_ascii=False), encoding="utf8")
     temp.replace(path)
     return records
@@ -84,7 +84,7 @@ def index(stages, *, force=False, pages=3):
     records = {}
     if not enabled():
         return records
-    with httpx.Client(timeout=httpx.Timeout(9, connect=4), follow_redirects=False) as client:
+    with transport.client() as client:
         for family, group in FAMILIES.items():
             if not set(group).intersection(stages):
                 continue
@@ -92,7 +92,7 @@ def index(stages, *, force=False, pages=3):
             if not current:
                 try:
                     current = refresh(client, family, pages=pages)
-                except (OSError, ValueError, KeyError, TypeError, httpx.HTTPError) as exc:
+                except (OSError, ValueError, KeyError, TypeError, httpx.HTTPError, transport.Unavailable) as exc:
                     print(f"[社区] {family} 未能核实：{type(exc).__name__}，不开放该底模的范围")
                     continue
             records.update(current)
@@ -101,40 +101,6 @@ def index(stages, *, force=False, pages=3):
 
 def totals(records):
     return {stage: unique_count(rows) for stage, rows in records.items()}
-
-
-def _approved_url(url):
-    parsed = urlsplit(url)
-    host = parsed.hostname or ""
-    return (parsed.scheme == "https" and parsed.port in (None, 443) and not parsed.username
-            and not parsed.password and (host == "civitai.com" or host.endswith(".civitai.com")
-            or host.endswith(".civitai.red") or host.endswith(".r2.cloudflarestorage.com")))
-
-
-def _download(client, record, destination):
-    version = int(record["version_id"])
-    url = f"https://civitai.com/api/download/models/{version}?type=Model&format=SafeTensor"
-    for _ in range(4):
-        if not _approved_url(url):
-            raise ValueError("下载源不在许可域名中")
-        with client.stream("GET", url, follow_redirects=False) as response:
-            if response.is_redirect:
-                url = urljoin(url, response.headers["location"])
-                continue
-            response.raise_for_status()
-            if int(response.headers.get("content-length", 0)) > MAX_FILE:
-                raise ValueError("文件过大")
-            digest = hashlib.sha256()
-            with destination.open("xb") as stream:
-                for chunk in response.iter_bytes(256 * 1024):
-                    if stream.tell() + len(chunk) > MAX_FILE:
-                        raise ValueError("文件过大")
-                    digest.update(chunk)
-                    stream.write(chunk)
-            if digest.hexdigest() != record["sha256"].lower():
-                raise ValueError("下载摘要不匹配")
-            return
-    raise ValueError("下载重定向次数超限")
 
 
 def _weights(path):
@@ -235,8 +201,11 @@ def _checkpoint(stage, roots):
 
 
 def _safe_record(record, stage):
-    return (record.get("target") == stage and type(record.get("version_id")) is int
-            and record["version_id"] > 0 and re.fullmatch("[0-9a-fA-F]{64}", record.get("sha256", ""))
+    if "repo" in record:
+        transport._hub_path(record["repo"], record["revision"], record["path"])
+    elif not all(type(record.get(key)) is int and record[key] > 0 for key in ("model_id", "version_id", "file_id")):
+        return False
+    return (record.get("target") == stage and re.fullmatch("[0-9a-fA-F]{64}", record.get("sha256", ""))
             and 0 < record.get("size_bytes", 0) <= MAX_FILE
             and re.fullmatch(r"[ \w.,()'\\-]{1,140}", record.get("trigger", ""))
             and record["trigger"].strip() and ".safetensors" not in record["trigger"].lower())
@@ -254,12 +223,26 @@ def acquire(record, stage, roots):
         raise ValueError("权重路径非法")
     target.parent.mkdir(parents=True, exist_ok=True)
     if not target.exists():
+        partial = target.with_suffix(".partial")
         temp = target.with_suffix("." + uuid4().hex + ".part")
+        if partial.is_file() and not partial.is_symlink() and partial.stat().st_size <= MAX_FILE:
+            try:
+                partial.replace(temp)
+            except FileNotFoundError:
+                pass
         try:
-            with httpx.Client(timeout=httpx.Timeout(30, connect=6), follow_redirects=False) as client:
-                _download(client, record, temp)
+            with transport.client() as client:
+                source = transport.download(client, record, temp)
             validate_file(temp, digest, checkpoint, stage)
             temp.replace(target)
+            print(f"[社区] {stage} 已通过文件校验：{source}")
+        except transport.Restricted:
+            raise
+        except (transport.Unavailable, httpx.TransportError):
+            if temp.is_file() and not temp.is_symlink() and 0 < temp.stat().st_size < MAX_FILE:
+                if not partial.exists() or partial.stat().st_size < temp.stat().st_size:
+                    temp.replace(partial)
+            raise
         finally:
             temp.unlink(missing_ok=True)
     else:
@@ -267,7 +250,8 @@ def acquire(record, stage, roots):
     return dict(id=f"community_{stage}_{digest[:16]}", kind="character", name=record["name"],
                 series=record["series"], models=[stage], verified_models=[stage], sha256=digest,
                 file=relative, trigger=record["trigger"].strip(), weight=0.75, clip_weight=0.0,
-                source_model_id=record["model_id"], source_version_id=record["version_id"],
+                source_model_id=record.get("model_id", record.get("repo")),
+                source_version_id=record.get("version_id", record.get("revision")),
                 validation="file_and_architecture")
 
 
@@ -276,23 +260,81 @@ def specific(name, series, stage):
     term = str(name).split("(")[0].strip("_ ").replace("_", " ")
     if not term or len(term) > 80:
         return []
-    with httpx.Client(timeout=httpx.Timeout(9, connect=4), follow_redirects=False) as client:
-        reply = client.get(ENDPOINT, params=dict(types="LORA", query=term, limit=40, nsfw="false", baseModels=family))
-        reply.raise_for_status()
-        return [row for row in candidates(reply.json()["items"], stage)
+    with transport.client() as client:
+        data = transport.request_json(client, transport.CIVIT, ENDPOINT,
+                                      dict(types="LORA", query=term, limit=40, nsfw="false", baseModels=family))
+        return [row for row in candidates(data["items"], stage)
                 if identity_key(row["name"], row["series"]) == identity_key(name, series)]
+
+
+def _cache_key(name, series, stage):
+    key = json.dumps([stage, identity_key(name, series)], ensure_ascii=False)
+    return cache_root() / "verified" / (hashlib.sha256(key.encode("utf8")).hexdigest() + ".json")
+
+
+def _remember(path, record):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix("." + uuid4().hex + ".tmp")
+    temporary.write_text(json.dumps(record, ensure_ascii=False), encoding="utf8")
+    temporary.replace(path)
 
 
 def find_current(name, series, stage, rows):
     requested = identity_key(name, series)
+    roots = _roots()
+    if not roots:
+        return None
+    cache = _cache_key(name, series, stage)
+    errors = (ValueError, TypeError, KeyError, OSError, AttributeError, httpx.HTTPError,
+              transport.Unavailable, struct.error)
+    if cache.is_file():
+        try:
+            cached = json.loads(cache.read_text(encoding="utf8"))
+            if (requested == identity_key(cached["name"], cached["series"]) and _safe_record(cached, stage)
+                    and (roots[0] / "loras" / "community_characters" / stage /
+                         (cached["sha256"].lower() + ".safetensors")).is_file()):
+                fresh = next((row for row in rows
+                              if row.get("sha256") == cached.get("sha256")
+                              and row.get("version_id") == cached.get("version_id")
+                              and requested == identity_key(row.get("name"), row.get("series"))
+                              and _safe_record(row, stage)), None)
+                result = acquire(fresh or cached, stage, roots)
+                if fresh and fresh.get("trigger") != cached.get("trigger"):
+                    _remember(cache, fresh)
+                return result
+        except errors:
+            pass
+    interrupted = False
     matches = [row for row in rows if requested == identity_key(row["name"], row["series"])]
     if not matches:
-        matches = specific(name, series, stage)
-    for match in matches[:2]:
         try:
-            return acquire(match, stage, _roots())
-        except (ValueError, KeyError, TypeError, OSError, httpx.HTTPError, struct.error) as error:
-            print(f"[社区] {stage} 候选未通过文件检查：{type(error).__name__}")
+            matches = specific(name, series, stage)
+        except errors:
+            interrupted = True
+            matches = []
+    seen = set()
+    for provider in ("civitai", "hf"):
+        if provider == "hf":
+            try:
+                with transport.client() as session:
+                    matches = transport.hf_records(session, name, series, stage)
+            except errors:
+                interrupted = True
+                matches = []
+        for match in matches[:2]:
+            if match["sha256"] in seen:
+                continue
+            seen.add(match["sha256"])
+            try:
+                entry = acquire(match, stage, roots)
+                _remember(cache, match)
+                return entry
+            except errors as error:
+                if isinstance(error, (httpx.HTTPError, transport.Unavailable)):
+                    interrupted = True
+                print(f"[社区] {stage} 候选未通过文件检查：{type(error).__name__}")
+    if interrupted:
+        raise transport.Unavailable("社区候选查询或下载未完成")
     return None
 
 
@@ -302,25 +344,26 @@ def resolve(entries, stages, name, series, direct, records, counts, seed):
     key = identity_key(name, series)
     if not all(key):
         return
+    unavailable = set()
     for stage in stages:
         if not direct.get(stage) and counts.get(stage, 0) < 20:
-            return
+            return {stage} if stage not in records else set()
     for stage in stages:
         local = next((entry for entry in entries.values()
                       if stage in entry.get("verified_models", ()) and stage in entry.get("models", ())
                       and key in {identity_key(alias, entry.get("series", ""))
                                   for alias in [entry.get("name"), *entry.get("aliases", [])]}), None)
-        if local or stage not in records:
-            continue
-        if direct.get(stage) and stage not in ("nova_xl", "animagine_xl") and not records[stage]:
+        if local:
             continue
         try:
-            entry = find_current(name, series, stage, records[stage])
-        except (OSError, ValueError, KeyError, TypeError, httpx.HTTPError, struct.error) as exc:
+            entry = find_current(name, series, stage, records.get(stage, []))
+        except (OSError, ValueError, KeyError, TypeError, httpx.HTTPError, transport.Unavailable, struct.error) as exc:
+            unavailable.add(stage)
             print(f"[社区] {stage} 查询失败：{type(exc).__name__}")
             continue
         if entry is not None:
             entries[entry["id"]] = entry
+    return unavailable
 
 
 if __name__ == "__main__":

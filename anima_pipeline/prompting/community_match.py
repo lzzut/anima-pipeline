@@ -880,6 +880,25 @@ def _trigger_matches_identity(
     return _normalize_identity(trigger) == _normalize_identity(name)
 
 
+def _trigger_connects_identity(
+    trigger: str, name: str, series: str, key: tuple[str, str]
+) -> bool:
+    parsed = _parse_qualified_piece(trigger)
+    if parsed is not None and _identity_key(parsed[0], parsed[1]) == key:
+        return True
+    name_normalized = _normalize_identity(name)
+    series_normalized = _normalize_identity(series)
+    if not name_normalized or not series_normalized:
+        return False
+    compact = "".join(
+        character for character in trigger.casefold() if character.isalnum()
+    )
+    return compact in (
+        name_normalized + series_normalized,
+        series_normalized + name_normalized,
+    )
+
+
 def _safe_trigger(trigger: object) -> bool:
     if not isinstance(trigger, str):
         return False
@@ -921,6 +940,13 @@ def _select_trigger(
     series: str,
     key: tuple[str, str],
 ) -> str | None:
+    for word in trained_words:
+        for piece in _split_commas(word):
+            trigger = _clean_trigger_text(piece)
+            if _safe_trigger(trigger) and _trigger_connects_identity(
+                trigger, name, series, key
+            ):
+                return trigger
     for word in trained_words:
         for piece in _split_commas(word):
             trigger = _clean_trigger_text(piece)

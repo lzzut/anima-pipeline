@@ -92,15 +92,24 @@ def native_map(candidate, stages, catalog):
     return result
 
 
+class ScopePending(ScopeRejected):
+    """No evidence yet: reject the current attempt without storing a negative verdict."""
+
+
 def choose(candidate, stages, entries, seed, catalog=None):
     actual = tuple("anima29" if stage == "flow" else stage for stage in stages)
     name, series = _pair(candidate)
     direct = native_map(candidate, actual, catalog or catalog_path())
     records = community.index(actual) if community.enabled() else {}
     counts = community.totals(records)
-    community.resolve(entries, actual, name, series, direct, records, counts, seed)
-    selected = choose_identity(stages=actual, name=name, series=series, direct=direct,
-                               entries=entries, seed=seed, community_counts=counts)
+    pending = community.resolve(entries, actual, name, series, direct, records, counts, seed)
+    try:
+        selected = choose_identity(stages=actual, name=name, series=series, direct=direct,
+                                   entries=entries, seed=seed, community_counts=counts)
+    except ScopeRejected as error:
+        if pending:
+            raise ScopePending("社区尚未核实，不写入人物冷却") from error
+        raise
     return {stage: selected[base] for stage, base in zip(stages, actual) if base in selected}, direct
 
 
@@ -156,6 +165,8 @@ def route_admission(profile, candidate, entries, seed, catalog=None):
         raise ScopeRejected("该人物在本路线冷却中")
     try:
         return choose(candidate, profile.stages, entries, seed, catalog)
+    except ScopePending:
+        raise
     except ScopeRejected as error:
         reject(profile, candidate, error, inventory=inventory)
         raise

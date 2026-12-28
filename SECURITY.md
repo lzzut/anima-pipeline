@@ -27,7 +27,9 @@ DeepSeek 密钥从 `DEEPSEEK_API_KEY` 环境变量或本机 `.env` 读取，不�
 
 本次输出保留图片、网页引用、阶段输入输出、错误类型、实际工作流、提示词和 seed，可能包含个人输入或绝对路径。默认保存在 Git 忽略的 `output/`，使用自定义输出路径时请自行隔离。自动选角会记录 7 天内需避开的角色与路线，默认路径为 `output/scene_scope/cooldown.json`。
 
-社区查询默认关闭。设置 `SCENE_COMMUNITY=1` 后会向 Civitai 请求公开模型列表，必要时以角色英文标签搜索。候选文件按版本号下载，模型服务密钥不会附在社区请求里。精简索引缓存 24 小时，默认位于 `output/community/`；当前角色通过校验的文件存入本机 ComfyUI 的 `models/loras/community_characters/`。关闭查询不会删除已经下载的文件。不要把缓存、权重或本地登记目录加入版本控制。
+社区查询默认关闭。设置 `SCENE_COMMUNITY=1` 后，社区模块使用独立的匿名 HTTPS 连接，不读取系统或环境代理，不发送账号令牌。访问 Civitai（含 civitai.red）、Civitai Archive、Hugging Face（含 hf-mirror.com）和文件分发域名。请求可能包含角色英文标签、模型与版本编号、仓库和文件名；不会发送本地路径、提示词、图片或绘图服务密钥。遇到登录限制不通过镜像重试该受限文件。核验摘要与底模结构后才将文件交给 ComfyUI。
+
+精简索引缓存 24 小时，默认位于 `output/community/`；校验过的权重和未完成的 `.partial` 保存在本机 ComfyUI 的 `models/loras/community_characters/`。关闭查询不删除缓存或权重。不要将这些文件或本地登记目录加入版本控制。
 
 可选 ComfyUI 自动启动器会生成本机服务 PID 和日志，用于同进程管理绘图服务；它们也被忽略。这不是人物信息持久化、发布排期或操作系统计划任务。
 
