@@ -11,6 +11,7 @@ import re
 import time
 import uuid
 from anima_pipeline import config as _cfg
+from anima_pipeline.prompting import auto_rotation as rotation
 from anima_pipeline.prompting import anima_prompt_pipeline as _anima_v2
 from anima_pipeline.prompting.prompt_utils import robust_json_parse
 from anima_pipeline.config import (
@@ -573,8 +574,10 @@ def select_auto_character(workflow, output_dir, *, theme=None, scene_routes=None
 
     budget = CandidateBudget()
     scope_options = list(scene_routes or ())
-    scope_hint = scene_production.roster_hint(scope_options)
-    excluded, attempts = [], []
+    history = rotation.history()
+    scope_hint = scene_production.roster_hint(scope_options, history=history)
+    scope_hint += rotation.planning_hint(history, fixed_theme=bool(theme))
+    excluded, attempts = rotation.excluded_names(history), []
     reject_reason = ""
     audit_dir = Path(output_dir) / "数据" / "提示词会话"
     try:
@@ -591,8 +594,8 @@ def select_auto_character(workflow, output_dir, *, theme=None, scene_routes=None
                 if not tag:
                     raise ValueError(f"选角返回缺少 {field}；未开始出图。")
                 candidate[field] = canonical_tag(tag) or tag
-            if candidate["name_en"] in excluded:
-                reject_reason = "本任务已拒绝此人物，请选择另一个人物。"
+            if candidate["name_en"] in excluded or rotation.repeated(candidate, history):
+                reject_reason = "近期已选或本次已排除，请换一位人物。"
                 attempts.append({"status": "duplicate", "candidate": candidate})
                 continue
             candidate["theme"] = _cfg.canonical_theme(theme or candidate.get("theme") or "四季常装")
@@ -659,7 +662,8 @@ def run_auto(*, workflow=None, count=5, theme=None, route="mixed", seed=None, dr
         raise ValueError("候选数必须为 1 或 5。")
     requested = workflow if workflow and workflow not in _cfg.WORKFLOW_POOL else None
     scene_seed = seed if seed is not None else random.randint(1, _cfg.seed_max_for("api") - count * 2)
-    scene_routes = [] if workflow in _cfg.WORKFLOW_POOL else scene_production.route_order(scene_seed, requested)
+    scene_routes = ([] if workflow in _cfg.WORKFLOW_POOL else
+                    scene_production.route_order(scene_seed, requested, history=rotation.history()))
     workflow = ("api" if requested else workflow) or cr.choose_workflow()
     if dry_run:
         if scene_routes:
@@ -672,6 +676,8 @@ def run_auto(*, workflow=None, count=5, theme=None, route="mixed", seed=None, dr
         return None
     configure_client()
     output_dir = new_run_dir("automatic")
+    if scene_routes and not requested:
+        scene_routes.append(workflow)
     candidate, session = select_auto_character(workflow, output_dir, theme=theme,
                                               scene_routes=scene_routes, scene_seed=scene_seed)
     scene_routes = candidate.get("_scene_routes", scene_routes)
@@ -691,6 +697,7 @@ def run_auto(*, workflow=None, count=5, theme=None, route="mixed", seed=None, dr
         finally:
             _cfg.SCENE_CONTENT_SOURCE = previous_source
         if prepared is not None:
+            rotation.remember(candidate, prepared["route"])
             return cr.GenResult([prepared["winner"]], candidates=prepared["candidates"])
     from anima_pipeline.cli import custom_entry
 
@@ -707,7 +714,7 @@ def run_auto(*, workflow=None, count=5, theme=None, route="mixed", seed=None, dr
     _cfg.FORCE_ARTIST_OVERRIDE = bool(year and year <= _cfg.FORCE_ARTIST_MAX_YEAR)
     try:
         seeds = [seed + k for k in range(count)] if seed is not None else None
-        return custom_entry.generate(
+        images = custom_entry.generate(
             workflow,
             WORKFLOW_MODEL_INFO[workflow]["label"],
             character,
@@ -717,6 +724,9 @@ def run_auto(*, workflow=None, count=5, theme=None, route="mixed", seed=None, dr
             output_dir=output_dir,
             prompt_session=session,
         )
+        if images:
+            rotation.remember(candidate, workflow)
+        return images
     finally:
         _cfg.FORCE_ARTIST_OVERRIDE = old
 

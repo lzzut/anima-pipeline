@@ -7,6 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import httpx
+from anima_pipeline.prompting import auto_rotation as rotation
 
 from anima_pipeline.prompting import scope_policy as policy
 
@@ -18,17 +19,22 @@ from anima_pipeline.rendering import scene_batch
 from anima_pipeline.prompting import anima_prompt_pipeline as evidence
 
 
-def route_order(seed, requested=None):
-    pool = tuple(dict.fromkeys(cfg.SCENE_PRODUCTION_POOL))
+def route_order(seed, requested=None, *, history=()):
+    pool = tuple(name for name in dict.fromkeys(cfg.SCENE_PRODUCTION_POOL) if name in studio.routes.ROUTES)
     if requested:
         profile = studio.routes.get_profile(requested)
         if profile.id not in pool:
             raise ValueError("未纳入自动出图池：" + profile.id)
         return [profile.id]
     chooser = random.Random(seed)
-    if chooser.random() >= cfg.SCENE_PRODUCTION_SHARE:
+    share = cfg.SCENE_PRODUCTION_SHARE
+    if history and 0 < share < 1:
+        previous = history[-1].get("route")
+        if previous in cfg.WORKFLOW_POOL:
+            share = 1 if len(history) >= 2 and history[-2].get("route") in cfg.WORKFLOW_POOL else 1 - (1 - share) * 0.45
+    if chooser.random() >= share:
         return []
-    return chooser.sample(pool, len(pool))
+    return rotation.rank_routes(pool, history, seed)
 
 
 def _assets():
@@ -55,7 +61,7 @@ def _eligible_routes(routes, candidate, seed, entries):
         yield profile, chosen, direct
 
 
-def roster_hint(routes):
+def roster_hint(routes, *, history=()):
     entries, _ = _assets()
     scopes = routes or ["api", "anima_flow"]
     cooling = policy.exclusions(scopes, entries)
@@ -71,6 +77,8 @@ def roster_hint(routes):
             if active_stages.intersection(entry.get("verified_models", [])):
                 targets.add(next((value for value in entry.get("aliases", []) if value.isascii()), entry["name"]))
     hint = ""
+    used = {policy.identity_key(name, "")[1] for name in rotation.excluded_names(history)}
+    targets = {name for name in targets if policy.identity_key(name, "")[1] not in used}
     if targets - cooling:
         hint += "\n优先从以下已核实人物中选，仍须核实作品和出道时间：" + "、".join(sorted(targets - cooling)[:40])
     if cooling:
@@ -90,10 +98,11 @@ def admit(routes, candidate, seed, legacy_ok, reason, *, legacy="api"):
             continue
         if profile.id in ("api", "anima_flow") and not actors:
             return legacy_ok, reason, []
-        candidate["_must_attach"] = not all(direct.values()) or profile.requires_character_lora
+        candidate["_must_attach"] = (bool(getattr(direct, "weak_stages", ())) or
+                                     not all(direct.values()) or profile.requires_character_lora)
         candidate["_scope_choice"] = {stage: entry.get("sha256") for stage, entry in actors.items()}
         return True, f"{profile.id} 人物范围通过", [profile.id]
-    return False, "本次底模不认识该人物或缺少通过校验的人物权重，请换人", []
+    return False, "本次底模识别不足或缺少通过校验的人物权重，请换人", []
 
 
 def _selection(profile, candidate, seed, assets):
@@ -109,8 +118,9 @@ def _selection(profile, candidate, seed, assets):
         profile, assets=assets, seed=seed, **options)
     if not profile.requires_character_lora:
         selection["actors"] = actors
-    selection["native_scope"] = direct
-    return selection
+    selection = policy.tune_selection(selection, direct)
+    return studio.stage_looks.attach(selection, "auto", seed=seed, series=candidate.get("series_en"),
+                                    debut=candidate.get("debut_date") or candidate.get("debut_year"))
 
 
 def prepare(client, *, url, routes, candidate, seed):
@@ -119,7 +129,7 @@ def prepare(client, *, url, routes, candidate, seed):
     denied = []
     for name in routes:
         profile = studio.routes.get_profile(name)
-        if profile.id not in (*cfg.SCENE_PRODUCTION_POOL, "api", "anima_flow") or profile.mode == "camera":
+        if profile.id not in (*cfg.SCENE_PRODUCTION_POOL, "api", "anima_flow"):
             continue
         try:
             selection = _selection(profile, candidate, seed, assets)
@@ -138,7 +148,18 @@ def prepare(client, *, url, routes, candidate, seed):
     raise ValueError("无可执行的新路线：" + "；".join(failures))
 
 
-def character_brief(candidate, card, seed):
+def _original_outfit_scene(theme):
+    result = {key: theme[key] for key in ("scene_hint", "scene_today", "signature_expression",
+                                          "rain_wet_allowed", "wet_allowed") if key in theme}
+    policy_data = theme.get("scene_policy") or {}
+    seasonal = theme.get("seasonal_policy") or {}
+    result["scene_policy"] = {key: policy_data[key] for key in ("scene_options", "forbid") if key in policy_data}
+    result["seasonal_policy"] = {key: seasonal[key] for key in ("season", "scene_suggestion") if key in seasonal}
+    result["outfit_mode"] = "preserve_official"
+    return result
+
+
+def character_brief(candidate, card, seed, *, preserve_outfit=False):
     if not evidence.card_is_approved(card):
         raise ValueError("人物卡未经批准")
     key = card["character_key"]
@@ -149,6 +170,10 @@ def character_brief(candidate, card, seed):
     if key["version"] != version or key["cutoff"] != cfg.ANIMA_MATERIAL_CUTOFF:
         raise ValueError("人物卡版本或取材边界不匹配")
     theme = evidence.theme_brief(cfg, candidate["theme"], seed=seed, signature=evidence.signature_expression(card))
+    if preserve_outfit:
+        theme = _original_outfit_scene(theme)
+    elif theme.get("outfit_mode") == "creative_theme":
+        theme = {key: value for key, value in theme.items() if key != "outfit_identifier_instruction"}
     facts = evidence.writing_card(card, theme)["facts"]
     if not facts:
         raise ValueError("人物卡缺少可见身份信息")
@@ -159,15 +184,14 @@ def character_brief(candidate, card, seed):
         "可见特征": visible, "主题设计": theme,
     }
     if theme.get("outfit_mode") == "creative_theme":
-        content["换装"] = ("让目标服装本身有可辨识的剪裁与纹样，区别于原装。身份靠脸、头发、眼睛与发饰维持；"
-                         "在每个阶段正向写清衣服结构，不能只换颜色。避免原装护甲、手套和腿饰回流。")
-        if theme.get("canonical") == "和服":
-            content["换装"] += ("明确传统和服的闭合交领、覆盖双肩的连袖、宽腰带和延续到脚踝的完整裙身。"
-                            "以有别于角色原装的底色与对比纹样表现布料，选择一个纹样。只写画框内可见部分。")
+        content["服装参考"] = ("按画面可见范围自然体现主题，服装结构是参考。保留相容的原有配饰、纹样和叠穿。"
+                           "若与人物或构图不相容，简化新衣装或沿用原装。")
     name = candidate.get("name") or candidate["name_en"]
     series = candidate.get("series") or candidate["series_en"]
-    return (f"指定角色：{name}；{series}\n仅一人。以已核实的人物特征为准，按主题设计匹配角色的服装、动作和环境。"
-            "保留原装主题遵循原装，其余按主题换装。场景和时段如有备选，只用一种；机位与姿势一致。"
+    direction = ("保留人物原装和标志配件，按场景设计动作和环境。" if theme.get("outfit_mode") == "preserve_official"
+                 else "先确定人物、姿势和构图，再搭配一套连贯的衣装。")
+    return (f"指定角色：{name}；{series}\n仅一人。以已核实的人物特征为准，{direction}"
+            "场景和时段如有备选，只用一种；机位与姿势一致。"
             "在画面中明确主光、人物受光和投影。英文标签和自然文按本阶段格式分别写。"
             "人物 LoRA 已绑定时不能复写触发词。\n" + json.dumps(content, ensure_ascii=False))
 
@@ -191,7 +215,7 @@ def _write_checked(writer, profile, selection, brief, width, height):
         except ValueError as error:
             if attempt >= limit:
                 raise
-            request = (instruction + "\n上次校验失败，按当前路线重写完整 JSON，保留已核实的身份。错误："
+            request = (instruction + "\n上次校验失败，按当前路线返回完整 JSON，只修正报错项，保留已核实的身份与无关构图、动作和服装。错误："
                        + str(error) + "\n前稿：" + json.dumps(draft, ensure_ascii=False))
 
 def _render(client, folder, plan, scorer, info):
@@ -205,7 +229,8 @@ def _render(client, folder, plan, scorer, info):
         scorer=scorer, info=info, studio=studio, cli=cli)
     last_stage = plan["prompts"][selection["stages"][-1]]
     summary = {**result, "route": profile.id, "folder": str(folder),
-               "positive": last_stage["positive"], "negative": last_stage["negative"]}
+               "positive": last_stage["positive"], "negative": last_stage["negative"],
+               "preserve_outfit": selection.get("preserve_outfit", False)}
     cli._write(folder / "数据", "result.json", summary)
     print(f"[自动出图] {profile.title}，得分 {result['score']:.3f}，选中：{result['winner']}")
     return summary
@@ -229,7 +254,8 @@ def run(candidate, card, *, routes, seed, count, output, writer, scorer, require
                 raise
             print(f"[新路线不可用] {type(exc).__name__}: {str(exc)[:160]}，沿用原路线")
             return None
-        brief = character_brief(candidate, card, seed)
+        required = required or bool(selection.get("weak_stages"))
+        brief = character_brief(candidate, card, seed, preserve_outfit=selection.get("preserve_outfit", False))
         folder = Path(output).resolve() / ("scene_" + uuid4().hex)
         data = folder / "数据"
         data.mkdir(parents=True)

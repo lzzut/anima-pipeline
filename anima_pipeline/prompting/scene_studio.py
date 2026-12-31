@@ -1,5 +1,6 @@
 """SceneStudio: validated selection, per-model writing and legacy draft replay."""
 import re
+from . import stage_looks
 
 from anima_pipeline.prompting import scene_identity
 
@@ -28,6 +29,30 @@ _EN_PEOPLE = re.compile(r'(?<![A-Za-z])(\d+|one|two|three|four|five|six|seven|ei
 _TAG_PEOPLE = re.compile(r'(?<![A-Za-z0-9])(\d+)(women|woman|girls|girl|ladies|lady|females?|men|man|boys|boy|males?|people|persons?|children|child|kids?|characters?|figures?|humans?|individuals?)(?![A-Za-z])', re.I)
 _CN_PEOPLE = re.compile(r'([一二两双三四五六七八九十\d]+)\s*(?:名|位|个)?\s*(?:成年|年轻|小|可爱|高个)?\s*(女性|女人|女孩|女生|女士|姑娘|少女|女|男性|男人|男孩|男生|男士|少年|男|人物|人类|人|孩子|小孩|角色)')
 _HAIR = re.compile(r'\b(?:blonde?|brunette|brown|black|red|ginger|auburn|pink|blue|green|purple|white|gr[ae]y|silver|orange|golden|yellow|teal|cyan|violet|magenta|colou?red|multicolou?red|ash|platinum|chestnut|burgundy|turquoise|lavender|maroon|navy|olive|beige|cream|ivory|amber|rose|scarlet|crimson|emerald|sapphire)\s+hair\b', re.I)
+_SHARED_EYES = re.compile(r'\b(?:heterochromia|(?:red|crimson|scarlet|blue|azure|aqua|teal|cyan|green|emerald|purple|violet|lavender|pink|gold(?:en)?|amber|yellow|orange|brown|black|white|silver|gr[ae]y)\s+eyes?)\b', re.I)
+_SHARED_GARMENT = re.compile(
+    r'\b(?:red|crimson|scarlet|blue|navy|indigo|azure|teal|cyan|green|emerald|olive|purple|violet|lavender|pink|rose|yellow|gold(?:en)?|amber|orange|brown|black|white|ivory|cream|silver|gr[ae]y|beige)\s+'
+    r'(?:dress|coat|cloak|jacket|scarf|skirt|sweater|cardigan|kimono|yukata|shirt|blouse|hoodie|cape|hat|beret|ribbon|bow|uniform|vest|trousers|pants|gloves?|boots?|shoes?)\b',
+    re.I,
+)
+_CONCRETE_COLOR_TRAPS = (
+    ("pomegranate", "石榴", re.compile(r"\bpomegranate(?:[- ](?:red|pink|crimson|colored))?\b", re.I)),
+    ("cherry", "樱桃", re.compile(r"\bcherry[- ](?:red|pink|colored)\b", re.I)),
+    ("peach", "桃", re.compile(r"\bpeach[- ](?:pink|orange|colored)\b", re.I)),
+    ("lemon", "柠檬", re.compile(r"\blemon[- ](?:yellow|colored)\b", re.I)),
+    ("olive", "橄榄", re.compile(r"\bolive[- ](?:green|colored)\b", re.I)),
+    ("plum", "梅", re.compile(r"\bplum[- ](?:purple|red|colored)\b", re.I)),
+)
+_QUOTED_SIGNAGE_RE = re.compile(
+    r'(?:招牌|标牌|牌匾|文字|字样|写着|印着|\b(?:sign|signboard|placard|banner|lettering|reads|written)\b)'
+    r'[^。！？\n]{0,24}(?:[「『“"][^」』”"\n]{1,40}[」』”"])',
+    re.I,
+)
+_QUOTED_SIGNAGE_REV_RE = re.compile(
+    r'(?:[「『“"][^」』”"\n]{1,40}[」』”"])[^。！？\n]{0,16}'
+    r'(?:招牌|标牌|牌匾|文字|字样|\b(?:sign|signboard|placard|banner|lettering)\b)',
+    re.I,
+)
 _MULTI = re.compile(r'\b(?:multiple|several|group\s+of|couple(?:\s+of)?)\s+(?:girls?|boys?|women|men|people|persons?|characters?)\b', re.I)
 
 
@@ -85,9 +110,19 @@ def _check_people(label, text, people):
                 _fail(f"{label}: 人数与场景冲突")
 
 
-def _check_hair(tags, people):
-    if people > 1 and any(_HAIR.search(tag.replace("_", " ").replace("-", " ")) for tag in tags):
+def _check_shared_subject_attrs(tags, people):
+    if people <= 1:
+        return
+    cleaned = [tag.replace("_", " ").replace("-", " ") for tag in tags]
+    if any(_HAIR.search(tag) for tag in cleaned):
         _fail("多人发色应按主体写入各自的关系描述，不能写进共用标签")
+    if any(_SHARED_EYES.search(tag) for tag in cleaned):
+        _fail("多人瞳色应按主体写入各自的关系描述，不能写进共用标签")
+    if any(_SHARED_GARMENT.search(tag) for tag in cleaned):
+        _fail("多人服装配色应按主体写入各自的关系描述，不能写进共用标签")
+
+
+_check_hair = _check_shared_subject_attrs
 
 
 def _tokens(phrases):
@@ -107,16 +142,57 @@ def _check_contradiction(positives, negative, people):
     pos, neg = _tokens(positives), _tokens(negative)
     overlap = set(pos) & set(neg)
     if overlap: _fail("正负向存在完全相同的词项：" + ", ".join(sorted(overlap)))
+    joined_pos = " , ".join(pos)
+    has_female = bool(re.search(r"\b(?:[1-9]?girls?|women|woman|female)\b|女性|少女|女孩", joined_pos))
+    has_male = bool(re.search(r"\b(?:[1-9]?boys?|men|man|male)\b|男性|少年|男孩", joined_pos))
+    female_only = has_female and not has_male
+    male_only = has_male and not has_female
+    multi_neutral = {"multiple people", "group of people", "two people", "multiple persons", "multiple characters", "多人", "双人"}
+    multi_female = {"multiple girls", "multiple women", "2girls"}
+    multi_male = {"multiple boys", "multiple men", "2boys"}
     for term in neg:
-        if (people == 1 and term in {"solo", "single person", "one person"}) or (
-                people > 1 and term in {"multiple people", "group of people"} or (term == "multiple girls" and any(re.search(r"\b[2-9]girls\b", tag) for tag in pos))):
-            _fail("负向提示词会排除所需人数")
+        if people == 1:
+            if (term in {"solo", "single person", "one person", "单人"}
+                    or (term == "1girl" and not male_only)
+                    or (term == "1boy" and not female_only)):
+                _fail("负向提示词会排除所需人数")
+        elif people > 1:
+            if (term in multi_neutral
+                    or (term in multi_female and not male_only)
+                    or (term in multi_male and not female_only)):
+                _fail("负向提示词会排除所需人数")
     phrases = [term for term in neg if len(term.split()) > 1]
     for token in pos:
         for term in phrases:
             match = re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", token)
             if match and not re.search(r"(?:\bno|\bnot|\bwithout|\bfree\s+of|\bavoid(?:ing)?)\s+(?:\w+\s+){0,2}$", token[:match.start()]):
                 _fail(f"正向包含负向排除的属性：{term}")
+
+
+def quality_advisories(compiled, brief="", people=1):
+    """Non-blocking prompt quality advisories (concrete-object color traps and quoted signage negation)."""
+    advisories = []
+    brief_text = str(brief or "")
+    brief_low = brief_text.lower()
+    has_quoted_sign = bool(_QUOTED_SIGNAGE_RE.search(brief_text) or _QUOTED_SIGNAGE_REV_RE.search(brief_text))
+    if not isinstance(compiled, dict):
+        return advisories
+    for stage, entry in compiled.items():
+        if not isinstance(entry, dict):
+            continue
+        positive = str(entry.get("positive") or "")
+        negative = str(entry.get("negative") or "")
+        for noun_en, noun_zh, pattern in _CONCRETE_COLOR_TRAPS:
+            match = pattern.search(positive)
+            if match and noun_en not in brief_low and noun_zh not in brief_text:
+                advisories.append(
+                    f"{stage}：颜色词“{match.group(0)}”易被具象化为实物，未要求该纹样时建议改用明确色相与明度"
+                )
+        if has_quoted_sign and negative:
+            neg_tokens = set(_tokens(negative))
+            if neg_tokens & {"text", "signboard", "lettering", "文字", "招牌"}:
+                advisories.append(f"{stage}：简报要求画面内文字，但负向包含 text/文字，可能抵消招牌字样")
+    return advisories
 
 
 def _read_text(value, key):
@@ -144,23 +220,9 @@ def _read_tags(value):
 
 
 
-def _gradient_bound(text, *, roots, color):
-    part = r"(?:roots?|crown|top of (?:her |the )?head)" if roots else r"(?:tips?|ends?)"
-    point = r"(?:头顶|发顶|发根)" if roots else r"(?:发梢|发尾|发尖)"
-    tone = r"(?:red|crimson|scarlet|vermilion)" if color == "red" else r"(?:white|ivory)"
-    shade = "红" if color == "red" else "白"
-    pattern = (
-        rf"\b{tone}\s+(?:(?:hair|at|the|her|on|from)\s+){{0,4}}{part}\b|"
-        rf"\b{part}\s+(?:(?:are|is|in|of|a|deep|pure|bright|vivid)\s+){{0,4}}{tone}\b|"
-        rf"{shade}色?(?:的)?{point}|{point}[呈为是的从由处带亮鲜正深纯雪银火赤朱橙酒猩绯艳浅粉色]*{shade}"
-    )
-    return bool(re.search(pattern, text.replace("-", " ").replace("_", " "), re.I))
-
-
 def _review(draft, stages, compiled, brief):
     people = draft["people"]
     scene_identity.validate_identity(brief, stages, compiled, people)
-    bind_gradient = scene_identity.is_changli(brief)
     for stage in stages:
         entry = compiled[stage]
         text = entry["positive"]
@@ -168,21 +230,15 @@ def _review(draft, stages, compiled, brief):
         _check_people(stage, text, people)
         tags = draft[stage].get("tags")
         if tags:
-            _check_hair(tags.split(","), people)
+            _check_shared_subject_attrs(tags.split(","), people)
         if entry["negative"]:
             _check_contradiction([text], entry["negative"], people)
-        if people == 1 and (bind_gradient or (not brief and scene_identity.is_changli(text))):
-            if (_gradient_bound(text, roots=True, color="white") or
-                    _gradient_bound(text, roots=False, color="red")):
-                _fail("长离形象要求红色发根逐渐过渡到白色发梢")
-            if not (_gradient_bound(text, roots=True, color="red") and
-                    _gradient_bound(text, roots=False, color="white")):
-                _fail("缺少长离的发色绑定，请明确写红色发根渐变到白色发梢，或 red roots fading to white tips")
+    scene_identity.validate_stage_patterns(brief, stages, compiled, people)
 
 
 def _legacy(draft, route):
     profile = routes.get_profile(route)
-    if profile.id not in {"gem","krea","moss","krea-gem","moss-gem","moss-krea"}:
+    if profile.id not in {"krea-gem","moss-gem","moss-krea"}:
         return None
     if not all(isinstance(draft.get("gem_tags" if stage == "gem" else stage),
                           list if stage == "gem" else str) for stage in profile.stages):
@@ -232,20 +288,43 @@ def _verified_selection(route, selection=None, *, style=None, seed=0):
     if chosen.get("route_id") != profile.id:
         _fail("路线和已选择的模型不一致")
     look = chosen.get("style_lora")
+    if look is not None and not isinstance(look, dict):
+        _fail("已选择的画风参数无效")
     if profile.style_only and not look:
         _fail("画风专线必须选择兼容的画风（内置项可自动准入，其余仅手选）")
     if look is not None and chosen.get("manual_style") is not True:
         if not is_auto_style(profile, look):
             _fail("画风及画风专线仅允许用户显式手选，或自动选用获准的内置画风")
+    expected = profile.stages
+    if look is not None and look.get("stage") == "turbo":
+        expected = tuple("turbo" if stage == "krea" else stage for stage in expected)
+    stages = chosen.get("stages")
+    if not isinstance(stages, (list, tuple)) or tuple(stages) != expected:
+        _fail("路线和已选择的阶段不一致")
+    if look is not None and look.get("stage") not in expected:
+        _fail("画风与路线阶段不兼容")
+    if profile.requires_character_lora:
+        person = chosen.get("character_lora")
+        if (not isinstance(person, dict) or not isinstance(person.get("file"), str)
+                or not person["file"] or not all(key in person for key in ("weight", "clip_weight"))):
+            _fail("XL 路线必须绑定人物 LoRA")
     return profile, chosen
 
 
-def writing_request(brief, route, *, width=768, height=1024, mode="auto", selection=None, seed=0):
+def writing_request(brief, route, *, width=768, height=1024, mode="auto", selection=None, seed=0, compact=False, relaxed_arms=False):
     profile, selected = _verified_selection(route, selection, seed=seed)
     _no_lora(brief)
-    return formats.writing_request(brief, selected["stages"], width, height,
-                                   mode=profile.mode if mode == "auto" else mode,
-                                   style=selected["style_lora"], character=selected.get("actors") or selected["character_lora"])
+    request = formats.writing_request(brief, selected["stages"], width, height,
+                                      mode=profile.mode if mode == "auto" else mode, compact=compact, relaxed_arms=relaxed_arms,
+                                      style=selected["style_lora"], character=selected.get("actors") or selected["character_lora"])
+    if selected.get("preserve_outfit"):
+        request += ("\n服装硬约束：本次人物 LoRA 固定原装，所有阶段必须一致。仅采用人物原装，忽略简报里的换装要求；"
+                    "无可靠服装资料时让人物触发词决定服装，不编造衣物，也不要在负向写入替换服装。"
+                    "保留人物身份、场景、姿势、光线与机位。")
+    else:
+        request += ("\n服装配合既定人物、姿势与机位，只写画面内自然可见的部分；保留协调的原有配饰和叠穿。"
+                    "换装不顺时简化新衣或沿用原装，不改脸、姿势、景别或构图来展示衣服，不堆加权词或负面词压制原装。")
+    return request
 
 
 def compile_prompts(draft, route, *, width=768, height=1024, selection=None, brief="", replay=True, seed=0):
@@ -260,11 +339,16 @@ def compile_prompts(draft, route, *, width=768, height=1024, selection=None, bri
     if replay and not chosen.get("actors"):
         previous = _legacy(draft, profile.id)
         if previous is not None:
-            return previous
+            return stage_looks.apply(previous, chosen)
     result = formats.compile_prompts(draft, stages, width, height,
                                      character=chosen.get("actors") or chosen["character_lora"], style=style)
+    if not replay:
+        for stage_id in stages:
+            formats.check_framing_coherence(stage_id, draft[stage_id])
+        if "animagine_xl" in stages:
+            formats.check_animagine_pose(draft["animagine_xl"])
     _review(draft, stages, result, brief)
-    return result
+    return stage_looks.apply(result, chosen)
 
 
 def build_graph(prompts, route, seed, width=768, height=1024, denoise=None, style=None,
@@ -282,8 +366,8 @@ def build_graph(prompts, route, seed, width=768, height=1024, denoise=None, styl
             style_weight=look["weight"] if look else 0.6, style_clip=look["clip_weight"] if look else 0,
             triggers_compiled=True, prefix=prefix+"/final")
     if any(isinstance(value, str) for value in prompts.values()):
-        if profile.id not in {"gem", "moss", "krea", "krea-gem", "moss-gem", "moss-krea"}:
-            _fail("旧格式只能回放原六条路线")
+        if profile.id not in {"krea-gem", "moss-gem", "moss-krea"}:
+            _fail("旧格式只能回放兼容的双采路线")
         converted = {}
         for stage in stages:
             key = "krea" if stage == "turbo" else stage

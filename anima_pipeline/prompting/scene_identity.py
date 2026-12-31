@@ -1,34 +1,19 @@
-"""角色身份锁定：写作指导与编译结果校验（仅依赖标准库）。"""
+"""角色身份锁定：通用外置 JSON 规则引擎与显式锁定校验（仅依赖标准库）。"""
+import json
+import os
 import re
+from pathlib import Path
 
 CHINESE_STAGES = frozenset({"moss", "layout", "moss_turbo"})
 SKIP_STAGES = frozenset({"nova_xl", "animagine_xl"})
-_FEATURE_CATEGORIES = ("bangs", "side_braid", "ornament", "ponytail", "eye_color")
-_FEATURE_LABELS = {
+_DEFAULT_FEATURES = ("bangs", "side_braid", "ornament", "ponytail", "eye_color")
+_DEFAULT_FEATURE_LABELS = {
     "bangs": "刘海",
     "side_braid": "鬓辫",
     "ornament": "发饰",
     "ponytail": "马尾",
     "eye_color": "眼色",
 }
-
-_CHANGLI_GUIDE = (
-    "【身份锁定】长离（鸣潮 / Changli, Wuthering Waves）。仅按单人身份核验，若为多人，将下述特征仅写入长离对应的关系句。首段不得只用一个匿名成年女性概括，"
-    "必须写出角色名与作品，并写出角色辨识特征：刘海和脸侧白色细辫、金色花结发饰、金红眼、"
-    "红色发根渐变白色发梢、黑色发带扎束的珊瑚红长马尾。\n"
-    "中文核心建议：长离（鸣潮），黑色发带扎束的珊瑚红长马尾，刘海和脸侧白色细辫，金色花结发饰，金红眼，"
-    "红色发根渐变白色发梢。\n"
-    "英文核心建议：Changli (Wuthering Waves), a long coral-red ponytail tied with a black ribbon, bangs and a thin white braid by her cheek, "
-    "a golden flower-knot hair ornament, golden-red eyes, red roots fading to white tips.\n"
-    "阶段与校验：中文阶段（moss、layout、moss_turbo）保留中文角色名与作品；其他阶段使用英文角色名与作品。"
-    "每个阶段都必须出现角色名、作品及至少两个头部特征类别（刘海、鬓辫、发饰、马尾、眼色），"
-    "不能只在部分阶段出现，不得用负向或衣服上的装饰充数。"
-    "单人写作硬约束：每个中文阶段的正向都要独立出现“红色发根渐变到白色发梢”；"
-    "每个英文阶段的正向都要独立出现“red roots fading to white tips”，优先于可删减的材质装饰。"
-    "仅写红马尾、白鬓辫或只在第一阶段写渐变都不够。"
-    "尊重简报明确要求的换装及指定变更：只改点名要求的衣装或部位并写清，不删角色名、作品和未要求改动的身份特征；"
-    "不得改写简报原文、新增字段或把负向当身份。"
-)
 
 _CJK = re.compile(r"[\u4e00-\u9fff]")
 _ASCII_ALNUM = re.compile(r"[A-Za-z0-9]")
@@ -45,7 +30,6 @@ _WRAPPER_PAIRS = (
 )
 _CLAUSE = re.compile(r"[^,，;；。.!！?？\r\n]+")
 
-# 只用于判断“衣服上的图案/印花/装饰”，不把普通衣装描述当作角色缺失。
 _CLOTHING = re.compile(
     r"(?i)裙|礼服|连衣裙|衣|服装|装束|外套|披风|斗篷|长袍|袍|和服|汉服|制服|校服|西装|衬衫|上衣|下装|裤|鞋|袜|手套|腰带|领口|领子|袖|披肩|围巾|项链|耳环|手链|胸针|腰"
     r"|\b(?:dress(?:ed|es)?|skirt|gown|outfit|clothes|clothing|costume|robe|coat|jacket|sleeves?|apron|gloves?|shoes?|boots?|cloak|cape|blouse|shirt|pants|trousers|uniform|kimono|sweater|hoodie|scarf|necklace|earrings?|bracelet|waist|belt|collar|cuffs?|trim)\b"
@@ -86,7 +70,6 @@ _STRONG_HEAD = re.compile(
     r"(?i)刘海|额发|马尾(?!裙)|发饰|头饰|发簪|发夹|发卡|发钗|发梳|发间|发上|发侧|发髻|鬓|脸|耳侧|颊|眼|瞳|眸"
     r"|\b(?:bangs?|fringe|forelocks?|ponytail|hair(?:pin|clip|comb|ornament|accessor(?:y|ies))?|eyes?|irises?|cheek|temple|forehead)\b"
 )
-
 _NON_WORK_ANNOTATION = re.compile(
     r"(?i)换装|服装|装束|泳装|便服|制服|校服|铠甲|裙装|裤装|西装|时装|衣|裙|礼服|袍|鞋|袜|手套|头发|发型|发色|发间|发饰|发|头|脸|眼|瞳|眸|眉|刘海|辫|马尾|花结|饰|姿|表情|动作|站|坐|走|持|拿|立绘|皮肤|造型"
     r"|\b(?:outfit|costume|dress|skirt|gown|clothes|clothing|hair|hairstyle|head|face|eyes?|bangs?|braid|ponytail|ornament|flower|pose|standing|sitting|skin|redesign|look)\b"
@@ -136,181 +119,15 @@ def _generic_guide(name, work):
     )
 
 
-_EN_COLOR_NAMES = (
-    r"(?:red|crimson|scarlet|vermilion|flame|orange|amber|gold(?:en)?|yellow|blonde?|"
-    r"white|ivory|snow|silver|gr[ae]y|black|brown|brunette|blue|azure|green|emerald|"
-    r"purple|violet|pink|rose|coral|turquoise|teal|cyan|magenta|lavender)"
-)
-_ZH_COLOR_NAMES = r"(?:红|赤|绯|珊瑚|朱|橙|橘|金|黄|白|雪|银|灰|黑|棕|褐|蓝|青|碧|绿|翠|紫|粉|玫瑰|桃)"
-_HAIR_ACCESSORY_SUFFIX = (
-    r"(?:ornaments?|accessor(?:y|ies)|pins?|clips?|combs?|ribbons?|bands?|ties?|"
-    r"decorations?|flowers?|knots?|braids?|pieces?)"
-)
-_HAIR_CONFLICT_EN = (
-    r"\bhair\b(?![\s_-]*" + _HAIR_ACCESSORY_SUFFIX + r")"
-    r"(?:\s+(?:ends?|tips?|roots?|colou?r|shade))?"
-    r"[^.,;\r\n]{0,24}?\b(?:is|are|was|were|has|have|turns?|fades?|fading|gradients?|becomes?)\b"
-    r"(?!\s+(?:tied|worn|styled|braided|pulled|gathered|adorned|decorated|held|fastened|parted|kept|cut|arranged|framed|swept|drawn|covered|hidden|bound|captured|woven|twisted))"
-    r"[^.,;\r\n]{0,28}?\b" + _EN_COLOR_NAMES + r"\b",
-    r"\b" + _EN_COLOR_NAMES + r"(?:[- ]colou?red)?\s+(?:hair(?![\s_-]*" + _HAIR_ACCESSORY_SUFFIX + r")|tresses?|locks?|strands?)\b",
-    r"\b" + _EN_COLOR_NAMES + r"(?:[- ]colou?red)?\s+(?:roots?|tips?)\b",
-    r"\bhair\b[^.,;\r\n]{0,20}?\b(?:ends?|tips?|roots?)\b[^.,;\r\n]{0,16}?\b(?:is|are|were|was|fade|fades|fading|gradient|gradients|turn|turns|becomes?|colou?red|tinted)\b[^.,;\r\n]{0,18}?\b" + _EN_COLOR_NAMES + r"\b",
-)
-_HAIR_CONFLICT_ZH = (
-    r"(?:头发|发色|发丝|发根|发梢|发尾)[^，。；\r\n]{0,16}?" + _ZH_COLOR_NAMES,
-    _ZH_COLOR_NAMES + r"[^，。；\r\n]{0,6}?(?:头发|发色|发丝|发根|发梢|发尾)",
-)
-_HAIR_PRESERVE_EN = (
-    r"\b(?:(?:long|short|high|low|side|thick|loose)\s+){0,2}pony[\s_-]*tails?(?:\s+(?:(?:tied|secured|fastened|held|bound|wrapped)\s+)?(?:with|by|in)\s+(?:a|an|the|her)?\s*[^.,;\r\n]{0,32})?",
-    r"\b(?:bangs?|fringe|forelocks?)\b",
-    r"\b(?:(?:thin|white|long|side|small|short)\s+){0,2}(?:hair\s+)?braids?\b",
-    r"\b(?:(?:gold(?:en)?|white|red|black|silver|coral)\s+)?(?:(?:flower[\s_-]*knot|flower|ribbon|band|tie)\s+)?(?:hair\s+)?(?:ornaments?|accessor(?:y|ies)|pins?|clips?|combs?|hairpieces?|ribbons?|bands?|ties?)\b",
-)
-_HAIR_PRESERVE_ZH = (
-    r"(?:(?:长|短|高|低|侧)\s*)?马尾(?:[^，。；\r\n]{0,12}?(?:发带|丝带|扎|系|束)[^，。；\r\n]{0,10})?",
-    r"刘海|额发",
-    r"(?:白色|细)?(?:脸侧|耳侧|鬓)?(?:细)?辫(?:子)?",
-    r"(?:(?:金色|金|白色|红色|黑色|银色)?(?:花结|花朵|花形)?(?:发饰|头饰|发簪|发夹|发卡|发钗|发梳|发带|丝带)|发饰|头饰|发簪|发夹|发卡|发钗|发梳)",
-)
-_EYE_CONFLICT_EN = (
-    r"\b(?:eyes?|irises?|pupils?)\b[^.,;\r\n]{0,40}?\b" + _EN_COLOR_NAMES + r"\b(?![\s_-]*(?:shadow|makeup|liner|eyeliner|lashes?|brows?|glasses|patch|frame))",
-    r"\b" + _EN_COLOR_NAMES + r"(?:[- ]colou?red)?\s+(?:eyes?|irises?|pupils?)\b(?![\s_-]*(?:shadow|makeup|liner|eyeliner|lashes?|brows?|glasses|patch|frame))",
-)
-_EYE_CONFLICT_ZH = (
-    r"(?:眼(?!妆|影|线|镜|罩)|眼瞳|瞳孔|瞳(?!环)|眸)[^，。；\r\n]{0,16}?" + _ZH_COLOR_NAMES,
-    _ZH_COLOR_NAMES + r"[^，。；\r\n]{0,4}?(?:眼(?!妆|影|线|镜|罩)|眼瞳|瞳孔|瞳(?!环)|眸)",
-)
-_EYE_PRESERVE_EN = (
-    r"\b(?:(?:multiple|several|concentric|layered|nested|double|triple)\s+)?(?:black\s+)?rings?(?:\s+(?:patterns?|around\s+(?:(?:the|her|his|their)\s+)?(?:iris|irises|pupils?|eyes?)))?\b",
-    r"\bring(?:ed)?\s+(?:irises?|pupils?|eyes?)\b",
-    r"\bblack pupils?\b",
-)
-_EYE_PRESERVE_ZH = (
-    r"(?:多圈|多重|多层|同心)?(?:黑色)?瞳环(?:纹|状)?",
-    r"(?:虹膜|瞳孔|眼)[^，。；\r\n]{0,4}?环(?:纹|状)?",
-)
-
-
-_RULE_DATA = (
-    {
-        "id": "changli",
-        "display": "长离 / Changli",
-        "guide": _CHANGLI_GUIDE,
-        "names": {"zh": ("长离",), "en": ("changli",)},
-        "works": {"zh": ("鸣潮",), "en": ("wuthering waves", "wuwa")},
-        "name_patterns": {
-            "zh": (r"长离",),
-            "en": (r"(?<![A-Za-z0-9])chang[\s_-]*li(?![A-Za-z0-9])",),
-        },
-        "work_patterns": {
-            "zh": (r"鸣潮",),
-            "en": (
-                r"(?<![A-Za-z0-9])wuthering[\s_-]*waves(?![A-Za-z0-9])",
-                r"(?<![A-Za-z0-9])wuwa(?![A-Za-z0-9])",
-            ),
-        },
-        "features": {
-            "bangs": {
-                "zh": (r"刘海", r"额发"),
-                "en": (r"(?<![A-Za-z0-9])(?:bangs?|fringe|forelocks?)(?![A-Za-z0-9])",),
-            },
-            "side_braid": {
-                "zh": (
-                    r"鬓辫",
-                    r"侧辫",
-                    r"细辫(?:子)?",
-                    r"白色[^，。；\r\n]{0,8}?辫",
-                    r"(?:脸侧|耳侧|颊侧|脸旁|耳旁)[^，。；\r\n]{0,12}?辫",
-                    r"辫(?:子)?[^，。；\r\n]{0,10}?(?:垂|搭|落|挂)[^，。；\r\n]{0,6}?(?:脸侧|耳侧|颊侧|脸旁|耳旁)",
-                ),
-                "en": (
-                    r"(?<![A-Za-z0-9])(?:(?:thin|white)\s+){1,2}(?:side\s+)?(?:hair\s+)?braids?(?![A-Za-z0-9])",
-                    r"(?<![A-Za-z0-9])(?:side|cheek|temple|face)[\s_-]+braids?(?![A-Za-z0-9])",
-                    r"(?<![A-Za-z0-9])(?:cheek|face)[\s_-]*side[\s_-]*braids?(?![A-Za-z0-9])",
-                    r"(?<![A-Za-z0-9])braids?[^.,;\r\n]{0,35}(?<![A-Za-z0-9])(?:cheek|temple|face)(?![A-Za-z0-9])",
-                    r"(?<![A-Za-z0-9])(?:cheek|temple|face)(?![A-Za-z0-9])[^.,;\r\n]{0,35}braids?(?![A-Za-z0-9])",
-                ),
-            },
-            "ornament": {
-                "zh": (
-                    r"发饰|头饰|发簪|发夹|发卡|发钗|发梳",
-                    r"(?:发间|发上|发侧|发髻|鬓边|鬓角|头侧|头顶|头上)[^，。；\r\n]{0,16}?(?:花结|花形|花朵|发饰|头饰|发簪|发夹|发卡|发钗|发梳|饰物|饰品|装饰)",
-                    r"(?:金色|金)?花结[^，。；\r\n]{0,12}?(?:别在|戴在|点缀在|插在|固定在)[^，。；\r\n]{0,8}?(?:发|头|鬓)",
-                    r"花结[^，。；\r\n]{0,10}?(?:发饰|头饰|发簪|发夹|发卡|发钗|发梳)",
-                ),
-                "en": (
-                    r"(?<![A-Za-z0-9])hair[\s_-]*(?:ornaments?|accessor(?:y|ies)|pieces?|decorations?|pins?|clips?|combs?)(?![A-Za-z0-9])",
-                    r"(?<![A-Za-z0-9])(?:ornaments?|accessor(?:y|ies)|pins?|clips?|combs?)[\s_-]+(?:in|on|at)[\s_-]+(?:her|the)[\s_-]+hair(?![A-Za-z0-9])",
-                    r"(?<![A-Za-z0-9])(?:gold(?:en)?[\s_-]+)?flower[\s_-]*(?:knot|shape|shaped)?[\s_-]*(?:hair[\s_-]*)?(?:ornaments?|accessor(?:y|ies)|pins?|clips?|combs?)(?![A-Za-z0-9])",
-                    r"(?<![A-Za-z0-9])gold(?:en)?[\s_-]+flower[\s_-]*knot[^.,;\r\n]{0,30}(?:hair|head|temple|bangs?)(?![A-Za-z0-9])",
-                    r"(?<![A-Za-z0-9])(?:hair|head|temple)[^.,;\r\n]{0,30}gold(?:en)?[\s_-]+flower[\s_-]*knot",
-                ),
-            },
-            "ponytail": {
-                "zh": (r"马尾(?!裙)",),
-                "en": (r"(?<![A-Za-z0-9])pony[\s_-]*tails?(?![A-Za-z0-9])",),
-            },
-            "eye_color": {
-                "zh": (
-                    r"金(?:色)?(?:与|和|及|、|/)?红(?:色)?(?:的)?(?:眼(?!妆|影|线|镜)|眼瞳|瞳|眸)",
-                    r"(?:眼(?!妆|影|线|镜)|瞳孔|瞳|眸)[^，。；\r\n]{0,8}?(?:是|为|呈|呈出)?[^，。；\r\n]{0,3}?金(?:色)?(?:与|和|及|、|/)?红(?:色)?",
-                ),
-                "en": (
-                    r"(?<![A-Za-z0-9])gold(?:en)?[\s_-]*(?:red|(?:and|to)[\s_-]*red)[\s_-]+(?:colou?red[\s_-]+)?(?:eyes?|irises?)(?![A-Za-z0-9])(?![\s_-]*(?:shadow|makeup|liner))",
-                    r"(?<![A-Za-z0-9])(?:eyes?|irises?)(?![\s_-]*(?:shadow|makeup|liner))[^.,;\r\n]{0,20}(?:gold(?:en)?[\s_-]*(?:and|to)?[\s_-]*red|red[\s_-]*(?:and|to)?[\s_-]*gold(?:en)?)(?![A-Za-z0-9])",
-                ),
-            },
-        },
-        "trait_overrides": (
-            {
-                "id": "hair_color",
-                "conflicts": {
-                    "zh": _HAIR_CONFLICT_ZH,
-                    "en": _HAIR_CONFLICT_EN,
-                },
-                "preserves": {
-                    "zh": _HAIR_PRESERVE_ZH,
-                    "en": _HAIR_PRESERVE_EN,
-                },
-                "replacements": {
-                    "zh": ("红色发根渐变纯白发梢",),
-                    "en": ("red roots fading to pure white tips",),
-                },
-                "combine": {
-                    "zh": "{base}，{preserved}",
-                    "en": "{base}, {preserved}",
-                },
-            },
-            {
-                "id": "eye_color",
-                "conflicts": {
-                    "zh": _EYE_CONFLICT_ZH,
-                    "en": _EYE_CONFLICT_EN,
-                },
-                "preserves": {
-                    "zh": _EYE_PRESERVE_ZH,
-                    "en": _EYE_PRESERVE_EN,
-                },
-                "replacements": {
-                    "zh": ("金红瞳",),
-                    "en": ("golden-red eyes",),
-                },
-                "combine": {
-                    "zh": "{base}，{preserved}",
-                    "en": "{base} with {preserved}",
-                },
-            },
-        ),
-    },
-)
+def _compile_patterns(patterns, ignore_case=False):
+    return tuple(re.compile(pattern, re.IGNORECASE if ignore_case else 0) for pattern in patterns)
 
 
 def _build_rule(raw):
-    def compiled(patterns, ignore_case=False):
-        return tuple(re.compile(pattern, re.IGNORECASE if ignore_case else 0) for pattern in patterns)
-
-    names = tuple(dict.fromkeys(raw["names"]["zh"] + raw["names"]["en"]))
-    works = tuple(dict.fromkeys(raw["works"]["zh"] + raw["works"]["en"]))
+    if not isinstance(raw, dict):
+        raise ValueError("身份规则条目必须是对象")
+    names = tuple(dict.fromkeys(list(raw["names"].get("zh", ())) + list(raw["names"].get("en", ()))))
+    works = tuple(dict.fromkeys(list(raw["works"].get("zh", ())) + list(raw["works"].get("en", ()))))
     mentions = []
     for name in names:
         if _CJK.search(name):
@@ -322,37 +139,102 @@ def _build_rule(raw):
         compiled_overrides.append({
             "id": raw_override["id"],
             "conflicts": {
-                language: compiled(patterns, language == "en")
-                for language, patterns in raw_override["conflicts"].items()
+                lang: _compile_patterns(pats, lang == "en")
+                for lang, pats in raw_override.get("conflicts", {}).items()
             },
             "preserves": {
-                language: compiled(patterns, language == "en")
-                for language, patterns in raw_override.get("preserves", {}).items()
+                lang: _compile_patterns(pats, lang == "en")
+                for lang, pats in raw_override.get("preserves", {}).items()
             },
             "replacements": {
-                language: tuple(replacements)
-                for language, replacements in raw_override["replacements"].items()
+                lang: tuple(reps)
+                for lang, reps in raw_override.get("replacements", {}).items()
             },
             "combine": dict(raw_override.get("combine", {})),
         })
+    raw_labels = raw.get("feature_labels") or _DEFAULT_FEATURE_LABELS
+    raw_features = raw.get("features") or {}
+    min_features = int(raw.get("min_features", 2 if raw_features else 0))
+    compiled_checks = []
+    for check in raw.get("stage_pattern_checks", ()):
+        compiled_checks.append({
+            "id": str(check.get("id", "trait")),
+            "required": {
+                lang: _compile_patterns(pats, lang == "en")
+                for lang, pats in check.get("required", {}).items()
+            },
+            "forbidden": {
+                lang: _compile_patterns(pats, lang == "en")
+                for lang, pats in check.get("forbidden", {}).items()
+            },
+            "required_message": str(check.get("required_message") or "缺少必需的身份特征绑定"),
+            "forbidden_message": str(check.get("forbidden_message") or "身份特征绑定方向冲突"),
+            "normalize_dashes": bool(check.get("normalize_dashes", False)),
+        })
     return {
-        "id": raw["id"],
-        "display": raw["display"],
-        "guide": raw["guide"],
-        "name_patterns": {lang: compiled(pats, lang == "en") for lang, pats in raw["name_patterns"].items()},
-        "work_patterns": {lang: compiled(pats, lang == "en") for lang, pats in raw["work_patterns"].items()},
+        "id": str(raw["id"]),
+        "display": str(raw["display"]),
+        "guide": str(raw["guide"]),
+        "name_patterns": {lang: _compile_patterns(pats, lang == "en") for lang, pats in raw["name_patterns"].items()},
+        "work_patterns": {lang: _compile_patterns(pats, lang == "en") for lang, pats in raw["work_patterns"].items()},
         "features": {
-            category: {lang: compiled(pats, lang == "en") for lang, pats in by_lang.items()}
-            for category, by_lang in raw["features"].items()
+            category: {lang: _compile_patterns(pats, lang == "en") for lang, pats in by_lang.items()}
+            for category, by_lang in raw_features.items()
         },
+        "feature_labels": dict(raw_labels),
+        "min_features": min_features,
         "trait_overrides": tuple(compiled_overrides),
+        "stage_pattern_checks": tuple(compiled_checks),
         "mention_patterns": tuple(mentions),
         "name_keys": frozenset(_compact(name) for name in names),
         "work_keys": frozenset(_compact(work) for work in works),
     }
 
 
-IDENTITY_RULES = tuple(_build_rule(raw) for raw in _RULE_DATA)
+def _default_rules_path():
+    env = os.environ.get("ANIMA_IDENTITY_RULES", "").strip()
+    if env:
+        return Path(env)
+    here = Path(__file__).resolve()
+    candidates = [here.parent / "scene_loras" / "identity_rules.json"]
+    if len(here.parents) > 2:
+        candidates.insert(0, here.parents[2] / "scene_loras" / "identity_rules.json")
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def load_rules(path=None):
+    """从外置 JSON 文件加载身份锁定规则；文件不存在时返回空元组。"""
+    target = Path(path) if path is not None else _default_rules_path()
+    if target is None or not target.is_file():
+        return ()
+    data = json.loads(target.read_text(encoding="utf-8"))
+    if isinstance(data, dict):
+        entries = data.get("rules", ())
+    elif isinstance(data, list):
+        entries = data
+    else:
+        raise ValueError("身份规则文件格式无效")
+    return tuple(_build_rule(raw) for raw in entries)
+
+
+IDENTITY_RULES = load_rules()
+
+
+def register_rules(raw_rules):
+    """替换当前进程内的身份规则表（用于测试或自定义规则注入），返回新元组。"""
+    global IDENTITY_RULES
+    IDENTITY_RULES = tuple(_build_rule(raw) for raw in raw_rules)
+    return IDENTITY_RULES
+
+
+def reload_rules(path=None):
+    """重新从外置 JSON 文件加载规则表。"""
+    global IDENTITY_RULES
+    IDENTITY_RULES = load_rules(path)
+    return IDENTITY_RULES
 
 
 def _check_brief(brief):
@@ -422,7 +304,6 @@ def _mention_conflicts(rule, text, start, end):
         inside = paren.group(1)
         if not _contains_work_alias(rule, inside) and not _NON_WORK_ANNOTATION.search(inside):
             return True
-
     tail_from = _TAIL_FROM.match(tail)
     if tail_from:
         captured = tail_from.group(1).strip()
@@ -430,7 +311,6 @@ def _mention_conflicts(rule, text, start, end):
                 and not _NON_WORK_ANNOTATION.search(captured)
                 and not _POSITION_PHRASE.search(captured)):
             return True
-
     prefix_from = _PREFIX_FROM.search(text[max(0, start - 48):start])
     if prefix_from:
         captured = prefix_from.group(1).strip()
@@ -440,7 +320,7 @@ def _mention_conflicts(rule, text, start, end):
 
 
 def _detect_lock(brief):
-    """返回 (内置规则或 None, 显式锁定或 None)；两者皆 None 表示匿名简报。"""
+    """返回 (已加载规则或 None, 显式锁定或 None)；两者皆 None 表示匿名简报。"""
     explicit = _extract_explicit_lock(brief)
     if explicit:
         return _matching_rule(explicit["name"], explicit["work"]), explicit
@@ -452,13 +332,19 @@ def _detect_lock(brief):
     return None, None
 
 
+def has_stage_pattern_rules(brief):
+    rule, _ = _detect_lock(brief)
+    return bool(rule and rule["stage_pattern_checks"])
+
+
 def is_changli(brief):
+    """兼容旧调用：仅在外置规则加载了 changli 条目时返回 True。"""
     rule, _ = _detect_lock(brief)
     return bool(rule and rule["id"] == "changli")
 
 
 def identity_guide(brief, stages):
-    """按简报中的显式/可识别角色锁定，返回中文写作指导；匿名简报返回空串。"""
+    """按简报中的显式/已加载规则锁定，返回中文写作指导；匿名简报返回空串。"""
     _check_brief(brief)
     stage_names = _check_stages(stages)
     if not brief.strip() or not _active_stages(stage_names):
@@ -616,8 +502,8 @@ def _feature_match_allowed(clause, match):
 def _matched_categories(rule, text, language):
     clauses = _clauses(text)
     found = set()
-    for category in _FEATURE_CATEGORIES:
-        patterns = rule["features"][category][language]
+    for category, by_lang in rule["features"].items():
+        patterns = by_lang.get(language, ())
         for clause in clauses:
             hit = False
             for pattern in patterns:
@@ -635,17 +521,22 @@ def _matched_categories(rule, text, language):
 
 def _validate_known_stage(rule, stage, positive):
     language = _stage_language(stage)
-    if not _markers_present(positive, rule["name_patterns"][language]):
+    name_pats = rule["name_patterns"].get(language, ())
+    work_pats = rule["work_patterns"].get(language, ())
+    if name_pats and not _markers_present(positive, name_pats):
         raise ValueError(stage + "：缺少角色名（" + rule["display"] + "）")
-    if not _markers_present(positive, rule["work_patterns"][language]):
+    if work_pats and not _markers_present(positive, work_pats):
         raise ValueError(stage + "：缺少作品名（" + rule["display"] + "）")
-    matched = _matched_categories(rule, positive, language)
-    if len(matched) < 2:
-        current = "、".join(label for category, label in _FEATURE_LABELS.items() if category in matched) or "无"
-        raise ValueError(
-            stage + "：" + rule["display"] + " 至少需要两个头部特征类别"
-            "（刘海、鬓辫、发饰、马尾、眼色），当前仅检测到：" + current
-        )
+    if rule["min_features"] > 0 and rule["features"]:
+        matched = _matched_categories(rule, positive, language)
+        if len(matched) < rule["min_features"]:
+            labels = rule["feature_labels"]
+            current = "、".join(label for cat, label in labels.items() if cat in matched) or "无"
+            expected = "、".join(labels.get(cat, cat) for cat in rule["features"])
+            raise ValueError(
+                f"{stage}：{rule['display']} 至少需要 {rule['min_features']} 个头部特征类别"
+                f"（{expected}），当前仅检测到：{current}"
+            )
 
 
 def _token_checkable(token, language):
@@ -704,4 +595,32 @@ def validate_identity(brief, stages, compiled, people):
     else:
         for stage in active:
             _validate_generic_stage(explicit, stage, positives[stage])
+    return None
+
+
+def validate_stage_patterns(brief, stages, compiled, people):
+    """按外置规则中的 stage_pattern_checks 校验各阶段特征绑定（无匹配规则时直接通过）。"""
+    if people != 1 or not IDENTITY_RULES:
+        return None
+    for stage in stages:
+        entry = compiled.get(stage)
+        if not isinstance(entry, dict):
+            continue
+        raw_text = str(entry.get("positive") or "")
+        if not raw_text:
+            continue
+        rule, _ = _detect_lock(brief)
+        if rule is None and not brief:
+            rule, _ = _detect_lock(raw_text)
+        if rule is None or not rule["stage_pattern_checks"]:
+            continue
+        language = _stage_language(stage)
+        for check in rule["stage_pattern_checks"]:
+            text = raw_text.replace("-", " ").replace("_", " ") if check["normalize_dashes"] else raw_text
+            forb = check["forbidden"].get(language, ())
+            if forb and any(pat.search(text) for pat in forb):
+                raise ValueError(check["forbidden_message"])
+            req = check["required"].get(language, ())
+            if req and not all(pat.search(text) for pat in req):
+                raise ValueError(check["required_message"])
     return None

@@ -1,0 +1,194 @@
+theme|original|保留原装|保留角色标志性原装服饰与配色|keeping the character's iconic original outfit and colors|original outfit, signature costume
+theme|travel|旅行|轻便旅行外套与舒适长裤|a light travel jacket with comfortable trousers|travel outfit, casual wear
+theme|autumn|秋日|暖棕针织衫与格纹长裙|a warm brown knit sweater with a plaid skirt|autumn outfit, knitwear
+theme|kimono|和服|传统和服配腰带与振袖|a traditional kimono with obi sash and long sleeves|kimono, japanese clothes
+theme|beach|海滨|轻盈泳装外搭薄纱罩衫|a light swimsuit layered with a sheer cover-up|swimwear, beach outfit
+theme|winter|冬日|厚呢大衣配围巾与手套|a thick wool coat with scarf and gloves|winter coat, scarf
+theme|spring|春日|浅色连衣裙配薄开衫|a pale dress layered with a thin cardigan|spring dress, cardigan
+theme|summer|夏日|无袖上衣与短裤|a sleeveless top paired with shorts|summer outfit, sleeveless
+theme|festival|祭典|浴衣配腰带与木屐|a yukata with obi sash and wooden sandals|yukata, festival outfit
+theme|campus|校园|校服西装外套与百褶裙|a school blazer with a pleated skirt|school uniform, blazer
+theme|artist|画室|沾有颜料的围裙罩在便服外|a paint-stained apron worn over casual clothes|apron, artist outfit
+theme|reading|阅读|宽松家居针织衫与软裤|a loose knit loungewear top with soft pants|loungewear, cozy outfit
+theme|picnic|野餐|碎花连衣裙配草编帽|a floral sundress paired with a straw hat|sundress, picnic outfit
+theme|tea|茶会|优雅茶歇裙配蕾丝手套|an elegant tea dress with lace gloves|tea dress, lace gloves
+theme|urban|都市|利落风衣与直筒长裤|a sharp trench coat with straight-leg trousers|trench coat, urban outfit
+place|terrace|海景露台|石栏露台层层递向开阔海面|a stone terrace stepping down toward the open sea|terrace, sea view
+place|garden|花园|花圃小径与修剪绿篱层叠|flower beds and trimmed hedges layered along a path|garden, flower bed
+place|shore|开阔沙滩|平缓沙滩延展至低矮沙丘与远海|a wide sandy shore stretching to low dunes and sea|beach, shoreline
+place|library|图书馆|高书架夹道纵深排列阅读长桌|tall bookshelves lining an aisle toward long reading tables|library, bookshelf
+place|station|站台|站台雨棚立柱与铁轨向远处收束|platform pillars and rails converging into the distance|train station, platform
+place|cafe|咖啡馆|木质桌椅与吧台陈列层层铺开|wooden tables and a display counter arranged in layers|cafe, interior
+place|street|街道|两侧店铺立面夹出纵深街巷|shop facades on both sides framing a deep street|street, storefront
+place|park|公园|草坪长椅与乔木小径前后错落|lawns, benches, and tree-lined paths arranged in depth|park, bench
+place|bridge|桥|石拱桥横跨水面连接两岸步道|a stone arch bridge spanning water between two banks|bridge, arch
+place|classroom|教室|课桌椅成排面向黑板与窗列|rows of desks facing a blackboard and window wall|classroom, desk
+place|atrium|中庭|环形回廊围绕中央天井层层抬升|a ringed corridor rising around a central open atrium|atrium, courtyard
+place|market|集市|摊位棚布与货筐沿巷道两侧排开|stall canopies and crates lining both sides of a lane|market, stall
+place|riverbank|河岸|草坡石阶逐级降至缓流河面|grassy slopes and stone steps descending to a slow river|riverbank, steps
+place|museum|博物馆|展柜与立柱在长廊中纵深排列|display cases and columns receding along a long hall|museum, gallery
+place|bookstore|旧书店|木书架沿墙排列，拱窗下的矮桌上摞着旧书|an old bookstore with tall wooden shelves and stacked books below an arched window|bookstore, bookshelf
+place|observatory|天文台|圆顶观测室与环形平台居高临下|a domed observatory atop a raised circular platform|observatory, dome
+place|seaside|岛屿海湾|环抱海湾的岩岸与浅滩层层展开|rocky shores and shallows curving around a sheltered bay|bay, coastline
+place|bamboo|竹林|密竹夹道形成纵深绿色廊道|dense bamboo stalks forming a deep green corridor|bamboo forest, path
+place|meadow|花田|成片花垄向缓坡尽头层层铺展|rows of flowers spreading across a gentle slope|flower field, meadow
+place|subway|地铁站|瓷砖立柱与轨道在地下纵深延伸|tiled columns and tracks extending deep underground|subway station, platform
+place|greenhouse|温室|玻璃拱顶下花架与盆栽层叠排列|plant racks and pots layered under a glass arched roof|greenhouse, plants
+place|teahouse|和室茶室|榻榻米与矮桌纸障子围合静室|tatami mats and a low table enclosed by paper screens|tatami, tea room
+place|gallery|美术馆|白墙展框与长凳沿展厅纵深排布|framed works and benches receding along a white gallery|art gallery, exhibition
+place|bakery|面包店|玻璃陈列柜与木架摆满烘焙面包|glass cases and wooden shelves filled with baked bread|bakery, bread
+place|rooftop|屋顶|女儿墙与水箱设备勾勒屋顶平台|a parapet and rooftop units outlining an open roof deck|rooftop, skyline
+place|pier|码头|木栈桥桩柱伸入水面尽头系缆|wooden pier pilings reaching into water with mooring posts|pier, dock
+place|canyon|峡谷|层叠岩壁夹出蜿蜒谷底河道|layered rock walls framing a winding canyon floor|canyon, cliffs
+place|courtyard|庭院|回廊围合铺石天井与中央植栽|a paved courtyard enclosed by corridors with central planting|courtyard, paving
+place|lakeside|湖畔|缓坡草岸与木栈道贴近平静湖面|a grassy bank and boardwalk meeting a calm lake|lakeside, boardwalk
+place|orchard|果园|成排果树夹出草地小径纵深|rows of fruit trees framing a grassy path in depth|orchard, fruit tree
+place|workshop|工坊|工作台与工具架沿墙层层排布|workbenches and tool racks arranged along the walls|workshop, workbench
+place|arcade|木廊老街|木构骑楼廊柱夹出纵深老街|wooden arcade columns lining a deep old street|arcade, old street
+place|temple|寺院庭园|枯山水石组与回廊围合静庭|raked stones and a corridor enclosing a quiet temple garden|temple garden, zen garden
+place|kitchen|厨房|料理台橱柜与吊架层层排开|counters, cabinets, and hanging racks arranged in layers|kitchen, counter
+place|rose_garden|玫瑰园茶会|玫瑰花架拱门围合茶桌草坪|rose arches enclosing a tea table on a lawn|rose garden, tea table
+place|flower_garden|花圃草坪|修剪花圃与开阔草坪前后铺展|trimmed flower beds spreading before an open lawn|flower garden, lawn
+place|hospital_room|病房|病床床头柜与隔帘围合安静病房|a bed, bedside cabinet, and curtain enclosing a quiet ward|hospital room, bed
+place|autumn_park|秋日公园|落叶乔木与长椅沿公园小径错落|deciduous trees and benches scattered along a park path|autumn park, fallen leaves
+place|shrine|神社庭院|石灯笼与手水舍点缀神社庭院|stone lanterns and a basin dotting a shrine courtyard|shrine, stone lantern
+place|hotel_suite|酒店套房|大床沙发与落地窗划分套房层次|a bed, sofa, and tall windows layering a hotel suite|hotel suite, interior
+place|winter_park|冬日公园|覆雪长椅与常绿树沿小径排布|snow-dusted benches and evergreens lining a park path|winter park, snow
+place|clocktower|钟楼露台|露台俯瞰层叠屋脊，远端钟楼的钟盘映着天光|a high terrace overlooking layered rooftops and a distant clock tower against the sky|terrace, clock tower
+place|ginkgo|银杏石桥|银杏夹道石桥横跨浅溪|ginkgo trees flanking a stone bridge over a shallow stream|ginkgo, stone bridge
+place|wisteria|紫藤花廊|紫藤垂蔓覆盖棚架形成花廊|hanging wisteria covering a trellis into a flower corridor|wisteria, trellis
+place|piano|钢琴厅|三角钢琴与听众席在厅内排布|a grand piano and seating arranged across a hall|piano, concert hall
+place|fireworks|河畔花火|开阔河岸平台正对花火燃放区|an open riverbank platform facing a fireworks launch area|fireworks, riverbank
+place|field|向日葵田|成排向日葵向缓坡尽头铺展|rows of sunflowers spreading toward a gentle slope|sunflower field, field
+place|gates|神社参道|鸟居列柱沿参道纵深排列|a row of torii gates receding along a shrine approach|torii, shrine path
+pose|standing|站姿|双脚均匀承重身体自然直立|standing upright with weight evenly on both feet|standing, upright
+pose|walking|行走|一脚前一脚后手臂自然摆动|walking with one foot forward and arms swinging naturally|walking, stride
+pose|seated|坐姿|放松坐下，上身自然挺直，双臂随姿态放松|sitting upright with relaxed shoulders and arms|sitting, relaxed posture
+pose|turn|侧身回望|肩线斜向远处，侧身回望，手臂沿身侧自然下垂|turning sideways to look back over one shoulder with arms relaxed at the sides|looking back, turned sideways
+pose|leaning|轻倚|肩背轻靠支撑面重心偏移|leaning shoulder and back lightly against a support|leaning, relaxed
+pose|waving|挥手|一臂抬至肩高手掌向外轻摆|one arm raised to shoulder height waving an open palm|waving, raised arm
+pose|stretching|伸展|双臂上举过头舒展躯干|both arms reaching overhead stretching the torso|stretching, arms up
+pose|crouching|蹲姿|屈膝下蹲重心落于前脚掌|crouching with bent knees and weight on the balls of feet|crouching, squat
+pose|running|奔跑|躯干前倾一腿蹬地一腿前提|torso leaning forward with one leg pushing off and one lifting|running, motion
+pose|stepping|迈步|一腿前迈重心随之前移|stepping one leg forward shifting weight ahead|stepping, stride
+pose|kneeling|跪坐|双膝着地臀部落于脚跟|kneeling with both knees down and hips resting on heels|kneeling, seiza
+pose|sitting|盘坐|双腿交叉盘坐重心落于坐骨|sitting cross-legged with weight settled on the sit bones|cross legged, sitting
+pose|reclining|斜卧|躯干斜倚一臂支撑上身|reclining with torso propped on one supporting arm|reclining, propped
+pose|lying|侧卧|身体侧躺一臂垫于头下|lying on one side with an arm tucked under the head|lying down, side
+pose|tilting|歪头|头部轻侧一肩微微耸起|head tilted to one side with a slight shoulder lift|head tilt, curious
+pose|bowing|欠身|上身自髋部前倾微微欠身|bowing slightly forward from the hips|bowing, slight bow
+pose|tiptoeing|踮脚|脚跟抬起重心落于前脚掌|rising on tiptoe with weight on the balls of feet|tiptoe, raised heels
+pose|balancing|单腿平衡|单腿支撑另一腿微抬双臂展开|balancing on one leg with arms extended for stability|balancing, one leg
+pose|curtsying|屈膝礼|一脚向后收，双膝轻弯，上身微倾|curtsying with one foot behind and the torso tilted slightly forward|curtsey
+pose|bending|俯身|上身从腰部自然前倾，肩颈放松|leaning forward from the waist with relaxed shoulders|leaning forward
+pose|arching|舒展|脊柱后弯胸腔上提双臂展开|arching the spine back with chest lifted and arms open|arching, stretch
+pose|spreading|展臂|双臂向两侧平展掌心向上|arms spread wide to both sides with palms up|arms spread, open
+pose|shrugging|轻耸肩|双肩微微耸起双手摊开|shoulders lightly shrugged with palms turned up|shrugging, palms up
+pose|look_up|仰望|头部轻轻后仰视线朝上|head tilted back with gaze directed upward|looking up, upward gaze
+pose|behind|双手背后|双手交握轻轻置于腰后|hands clasped together behind the lower back|hands behind back, clasped
+pose|hair|轻拢发丝|一手轻轻拢起耳侧发丝|one hand gently gathering hair beside the ear|touching hair, hand
+pose|hips|双手叉腰|双手叉腰肘部向外展开|hands on hips with elbows flared outward|hands on hips, confident
+pose|crossed|交叠双腿坐|坐姿一腿交叠于另一腿上|seated with one leg crossed over the other|crossed legs, sitting
+pose|hugknees|抱膝坐|坐姿双臂环抱屈起的双膝|seated with arms wrapped around raised knees|hugging knees, seated
+pose|fan|执扇|一手执扇于胸前轻轻展开|one hand holding a fan open before the chest|holding fan, hand
+pose|umbrella|撑伞|一手举起伞柄于肩上方|one hand raising an umbrella handle above the shoulder|holding umbrella, raised
+pose|cup|捧杯|双手轻轻捧起杯子于胸前|both hands cupping a mug before the chest|holding cup, both hands
+pose|knee|单膝跪地|一膝着地另一腿屈起支撑|one knee on the ground with the other leg bent up|one knee, kneeling
+framing|waist|腰部以上|画面裁切保留腰部以上|framed from the waist up|upper body, medium shot
+framing|full|全身|完整纳入全身轮廓范围|framing the full body from head to feet|full body, wide
+framing|portrait|肖像特写|贴近面部的肖像特写取景|a close portrait framing the face|portrait, close up
+framing|thighs|大腿以上|画面裁切保留大腿以上|framed from the thighs up|cowboy shot
+angle|eye|平视|镜头高度与人物视线齐平|camera level with the subject's eye line|eye level, straight on
+angle|high|俯视|镜头自上方居高向下俯看|camera looking down from above|high angle, from above
+angle|low|仰视|镜头自下方低处向上仰看|camera looking up from below|low angle, from below
+angle|side|侧面|镜头正对人物侧面轮廓|camera facing the subject's side profile|side view, profile
+light|moon|星夜|清冷月光自高空轻轻洒落|cool moonlight falling from high above|moonlight, night
+light|dusk|黄昏暖光|低角度暖橙光线斜斜照落|warm orange light slanting from a low angle|dusk light, warm
+light|morning|清晨柔光|清晨柔和漫射光轻轻覆盖|soft diffused morning light gently covering the scene|morning light, soft
+light|noon|正午日光|正午顶光垂直明亮照落|bright overhead noon light falling straight down|noon light, overhead
+light|backlight|柔和逆光|柔和逆光勾勒轮廓边缘|soft backlight tracing a glow along the edges|backlight, rim glow
+light|shade|柔光阴影|开阔阴影之中柔和漫射光|soft diffused light within open shade|shade, soft light
+light|soft|均匀柔光|均匀柔和光无明显硬影|even soft light without harsh shadows|soft light, even
+weather|clear|晴朗|晴朗无云的开阔天空景象|a clear and cloudless open sky|clear sky, sunny
+weather|cloudy|多云|层层云朵铺满整个天空|clouds spreading across the sky|cloudy, overcast
+weather|rain|细雨|细密雨丝自空中轻轻飘落|fine threads of rain drifting down|rain, drizzle
+weather|breeze|微风|一阵微风轻轻拂过空气|a gentle breeze stirring the air|breeze, wind
+weather|mist|薄雾|薄雾在空气中轻轻弥漫|a thin mist hanging in the air|mist, fog
+expression|smile|微笑|嘴角轻轻上扬一抹微笑|a gentle smile lifting the corners of the mouth|smile, gentle
+expression|calm|平静|神情平静眉眼舒展松弛|a calm and relaxed facial expression|calm, serene
+expression|bright|开朗|眉眼舒展露出开朗笑容|a bright open smile with relaxed brows|bright smile, cheerful
+expression|shy|腼腆|略带腼腆浮现一抹浅笑|a shy and faint little smile|shy, bashful
+expression|thoughtful|沉思|若有所思流露沉静神情|a thoughtful and quiet expression|thoughtful, pensive
+expression|surprised|惊喜|微睁双眼流露惊喜神情|a surprised look with slightly widened eyes|surprised, wide eyes
+mood|serene|静谧|低饱和冷调柔光均匀铺洒|muted cool tones with soft light falling evenly|serene, muted
+mood|dreamy|梦幻|粉紫薄雾柔化背景光晕，人物五官保持清晰|pink violet haze softens distant lights while the face stays in focus|dreamy, soft glow
+mood|lonely|孤独|冷灰调单侧弱光留大片阴影|cool gray tones with weak side light leaving broad shadow|lonely, shadow
+mood|romantic|浪漫|暖玫瑰金柔光轻抚高光|warm rose-gold soft light caressing the highlights|romantic, warm glow
+mood|healing|治愈|暖奶油调柔光均匀轻覆|warm cream tones with soft light gently covering|healing, warm
+mood|mysterious|神秘|深靛调局部微光浮于暗部|deep indigo tones with faint light floating in shadow|mysterious, dim
+mood|epic|史诗感|高对比暖金强光自侧上方倾泻|high-contrast warm gold light pouring from upper side|epic, dramatic light
+mood|tense|紧张|冷硬调侧光切出锐利明暗|cool hard side light carving sharp contrast|tense, harsh light
+mood|cheerful|欢快|明快暖调均匀亮光照亮|bright warm tones lit by even cheerful light|cheerful, bright
+mood|melancholic|忧郁|灰蓝低饱和弱光轻轻漫洒|desaturated gray-blue tones under weak diffused light|melancholic, muted
+mood|ethereal|空灵|淡青白调柔光自上方轻笼|pale cyan-white tones with soft light from above|ethereal, airy
+mood|cozy|温馨|暖琥珀调低处柔光烘托|warm amber tones lit by soft low light|cozy, warm
+mood|stark|冷峻|冷灰高对比硬光切分明暗|cool gray high contrast under hard directional light|stark, high contrast
+mood|nostalgic|怀旧|褪色暖褐调柔光轻轻渲染|faded warm sepia tones washed in soft light|nostalgic, sepia
+mood|playful|俏皮|明快糖果调跳跃亮光照亮|bright candy tones lit by lively even light|playful, colorful
+mood|solemn|庄重|深沉暖褐调柔光自侧缓落|deep warm brown tones with soft light from the side|solemn, subdued
+mood|languid|慵懒|暖米调漫射弱光轻轻铺洒|warm beige tones under weak diffused light|languid, soft
+mood|fresh|清新|清透浅绿调均匀柔光照亮|fresh pale green tones lit by even soft light|fresh, light
+mood|whimsical|奇趣|明快粉蓝调跳跃柔光点缀|bright pink-blue tones dotted with playful soft light|whimsical, pastel
+mood|ornate|华美|浓郁金红调暖光层层映亮|rich gold-red tones glowing under layered warm light|ornate, rich
+mood|sunset|落日暖光|暖橙红调低角度光斜染|warm orange-red tones washed by low slanting light|sunset, warm
+mood|rainy|雨天漫射光|灰蓝调均匀漫射弱光轻覆|gray-blue tones under even diffused weak light|rainy, diffused
+mood|window_light|窗边日光|自然日光自一侧窗向洒落|natural daylight falling from a side window|window light, daylight
+mood|dappled|斑驳日光|暖调碎光斑点轻轻洒落|warm dappled light spots scattering across|dappled light, sun spots
+mood|sunrise|晨光侧照|淡金暖调侧光轻轻渲染|pale gold warm tones lit by gentle side light|sunrise, side light
+mood|curtain_light|柔化窗光|柔白调窗光经纱帘漫射|soft white tones with window light diffused by sheer curtains|curtain light, diffused
+mood|shoji_light|格状日光|暖白调格状光影轻轻映落|warm white tones with grid-patterned light softly cast|shoji light, grid
+mood|moonlit|星空月色|冷银蓝调月光自高空轻洒|cool silver-blue tones with moonlight from high above|moonlit, cool
+mood|wet_overcast|阴雨湿光|冷灰调湿润漫射弱光轻覆|cool gray tones under damp diffused weak light|overcast, damp
+mood|snowy|雪夜冷光|冷白蓝调弱光均匀轻覆|cold white-blue tones under weak even light|snowy, cold
+mood|warm_window|暖窗侧光|暖金调侧窗光斜斜照落|warm gold tones lit by slanting side window light|warm window, side light
+mood|warm_night|暖光夜景|暖琥珀调点状灯光浮于暗部|warm amber tones with point lights glowing in darkness|warm night, lamps
+mood|snow_dusk|雪暮暖光|冷白中透暖橙弱光轻染|cold white touched by faint warm orange light|snow dusk, warm
+mood|twilight|暮色萤火|靛蓝暮色中萤火点点，天边最后一抹暖光勾亮发丝与肩线|golden fireflies drift through indigo twilight as warm light rims the hair and shoulders|twilight, fireflies
+mood|station_glow|雨夜灯影|冷蓝调中暖灯倒影晕染|cool blue tones with warm lamp reflections glowing|night glow, reflections
+mood|amber|午后书香|暖琥珀调柔光自侧轻落|warm amber tones with soft light from the side|amber, warm
+focus|calm|静望|目光平静地注视着前方|the gaze resting calmly ahead|calm gaze, looking
+focus|distant|远眺|目光静静投向遥远远处|gaze directed toward the distance|distant gaze, far
+focus|shy|微垂|目光微微向下轻轻垂落|the gaze lowered slightly downward|downcast, shy
+focus|bright|轻悦|目光明亮透着轻快神采|the gaze bright and light|bright eyes, lively
+focus|pensive|凝思|目光凝定仿佛若有所思|the gaze fixed quietly in thought|pensive, thoughtful
+focus|alert|警觉|目光锐利透着警觉神采|the gaze sharp and alert|alert, sharp eyes
+space|layers|三层递进|前景中景远景三层递进|foreground, midground, and background in three layers|depth layers, layered
+space|vanish|纵深收束|线条向远处单点缓缓收束|lines converging to a single distant point|vanishing point, perspective
+space|horizon|开阔地平|开阔地平线横贯整个画面|an open horizon stretching across the frame|horizon, open
+space|low_view|低视角|低视点贴近地面高度取景|a low viewpoint close to the ground|low view, ground level
+space|overlap|前后叠压|前后形体相互层层叠压|forms overlapping front to back|overlap, depth
+space|path|小径纵深|小径引导视线向纵深延伸|a path leading the eye into depth|leading path, depth
+motion|breeze|微风轻拂|发丝衣摆随微风轻轻拂动|hair and fabric stirring in a gentle breeze|breeze, flowing
+motion|swirl|柔缓回旋|衣摆发丝柔缓地轻轻回旋|fabric and hair swirling slowly|swirl, flowing
+motion|still|安静垂落|发丝衣摆安静地自然垂落|hair and fabric falling still|still, calm
+motion|lift|风托轻扬|发丝衣摆被风托起轻扬|hair and fabric lifted lightly by wind|wind lift, floating
+motion|flow|斜向流动|发丝衣摆斜向轻轻流动|hair and fabric flowing diagonally|diagonal flow, motion
+motion|flutter|细碎轻颤|发梢衣角细碎地轻轻颤动|hair tips and fabric edges fluttering finely|flutter, subtle
+illumination|side|柔和侧光|柔和光自一侧轻轻照亮|soft light illuminating from one side|side light, soft
+illumination|rim|细亮轮廓|细亮光勾勒轮廓边缘线|a thin bright rim tracing the outline|rim light, edge
+illumination|beam|斜射光束|斜射光束穿过整个空间|a slanting beam of light cutting through|light beam, rays
+illumination|dappled|斑驳叶影|叶影斑驳光点轻轻洒落|dappled leaf shadows scattering light spots|dappled, leaf shadow
+illumination|bounce|环境补光|环境反射光柔和地补亮|ambient bounce light softly filling shadows|bounce light, fill
+illumination|low_light|低处暖光|低处暖光向上轻轻映照|warm low light glowing upward|low light, warm
+surface|matte|哑光颗粒|哑光表面带着细腻颗粒|a matte surface with fine grain|matte, grain
+surface|wash|薄涂晕染|薄涂色彩柔和地轻轻晕染|thin washes of color softly bleeding|watercolor wash, soft
+surface|flat|清线平涂|清晰线条平涂色块填充|clean lines with flat color fills|flat color, lineart
+surface|impasto|厚涂笔触|厚涂颜料层层堆叠笔触|thick impasto brushstrokes layered on|impasto, brushstroke
+surface|pencil|铅笔淡彩|铅笔线稿淡彩轻轻渲染|pencil lines lightly tinted with color|pencil, light color
+surface|stipple|点染过渡|细点密集点染自然过渡|fine stippled dots blending tones|stipple, dots
+palette|cream|暖奶油|暖奶油米色柔和色调铺陈|a warm cream and beige palette|cream, warm palette
+palette|mist|冷雾|冷雾灰蓝柔和色调铺陈|a cool misty gray-blue palette|cool mist, muted
+palette|dusk|暮色|暮色紫橙交织柔和色调|a dusk purple and orange palette|dusk, purple orange
+palette|muted|低饱和|低饱和柔和色调轻轻铺陈|a muted and low-saturation palette|muted, desaturated
+palette|vivid|明快撞色|明快高饱和撞色鲜明搭配|vivid high-saturation colors in contrast|vivid, colorful
+palette|indigo|靛青单色|靛青单色统一色调铺陈|a monochrome indigo blue palette|indigo, monochrome

@@ -198,11 +198,13 @@ def choose_identity(
     entries: Mapping[Any, Mapping[str, Any]],
     seed: Any,
     community_counts: Mapping[str, int] | None = None,
+    weak_stages: Any = (),
 ) -> dict[Any, Mapping[str, Any]]:
     if isinstance(stages, str):
         ordered_stages = (stages,)
     else:
         ordered_stages = tuple(stages)
+    weak_stage_set = _as_stage_set(weak_stages)
     parent, records = _build_scope_context(entries)
     counts = community_counts if community_counts is not None else {}
     target_key = identity_key(name, series)
@@ -222,14 +224,21 @@ def choose_identity(
         "模型原生不认识该人物，当前角色在该阶段没有通过校验的 LoRA"
         f"（必挂门槛 {_FALLBACK_POOL_MINIMUM} 名）"
     )
+    weak_missing_reason = (
+        "底模对该人物印象模糊（弱识别，原生范围内但认不稳），"
+        "本阶段必须挂载通过现有匹配和校验的人物 LoRA，当前角色在该阶段没有有效适配"
+    )
     for stage in ordered_stages:
         native = direct_map.get(stage) is True
+        weak = native and stage in weak_stage_set
         xl_stage = _is_xl_stage(stage)
         match = matching_by_stage.get(stage)
         existing_count = counts.get(stage, 0)
         if match is None:
             if xl_stage and native:
                 reason = "XL 底模必须匹配通过校验的人物 LoRA，当前角色在该阶段没有有效适配"
+            elif weak:
+                reason = weak_missing_reason
             elif xl_stage:
                 reason = f"XL 底模必须匹配已验收的人物 LoRA；{missing_reason}"
             elif not native:
@@ -239,7 +248,7 @@ def choose_identity(
             errors.append(_rejection_message(stage, existing_count, reason))
             continue
         if native:
-            if xl_stage or random_source.random() < 0.5:
+            if xl_stage or random_source.random() < 0.5 or weak:
                 selected[stage] = match
         elif existing_count >= _FALLBACK_POOL_MINIMUM:
             selected[stage] = match

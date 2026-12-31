@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>画笺 · ArtDesk</title><link rel="stylesheet" href="/style.css"><script src="/wordbank.js" defer></script><script src="/skeleton.js" defer></script><script src="/album.js" defer></script><script src="/model_drop.js" defer></script><script src="/dictation.js" defer></script><script src="/director.js" defer></script><script src="/studio_tools.js" defer></script><script src="/app.js" defer></script>
+<link rel="icon" href="data:,"></head>
+<body>
+<header><div class="head">
+  <div class="brand"><svg viewBox="0 0 40 40" width="41" height="41" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#15594e"/><circle cx="27" cy="12" r="4.1" fill="#ffbd83"/><path fill="#f8faf2" d="M6 28 18 9l3.7 6.2L13.3 28zm10 0 9-12 9 12z"/></svg><strong>画笺</strong><span>ArtDesk</span></div>
+  <nav><button data-view="studio" class="active" data-i="brush">工作台</button><button data-view="album" data-i="image">图库</button><button data-view="library" data-i="shelf">模型库</button><button data-view="downloads" data-i="down">下载中心</button><button data-view="monitor" data-i="pulse">运行诊断</button></nav>
+  <div class="actions"><button id="directorOpen">AI 助手</button><button class="state" id="connect" title="查看运行诊断"><i></i><span>正在连接</span></button><button class="iconbutton" id="prefs" data-i="gear" aria-label="配置向导与连接设置" title="配置向导与连接设置"></button></div>
+</div></header>
+<main>
+<section class="view" id="studio">
+  <div class="studioBar">
+   <div class="sourceTabs" aria-label="工作流来源"><button id="mySource" aria-pressed="true">我的工作流</button><button id="builtSource" aria-pressed="false">画笺工作流</button></div>
+   <button id="noModel" type="button"><span>尚未配置可调用 AI</span><strong id="setupAI">去配置 →</strong></button>
+   <div class="quickTools"><button id="poseOpen" data-i="sliders">3D 骨架</button><button id="scaleOpen" data-i="frame">图片超分</button></div>
+  </div>
+  <div class="workspace">
+   <section id="customEditor" class="panel">
+    <div class="row"><h2>本机工作流</h2><div class="actions"><button class="link" id="reloadFlows">刷新列表</button><button class="plain" id="addFlow">导入 JSON</button></div></div>
+    <input type="file" accept=".json,application/json" id="workflowFile" hidden>
+    <p id="flowCount" class="hint" role="status">正在读取 ComfyUI 已保存的工作流…</p>
+    <select id="flowPick" aria-label="选择本机工作流"><option value="">请选择工作流</option></select>
+    <div class="flowReason"><strong>自己填写提示词</strong><p>底模和节点各有写法，画笺的模板未必适配。默认不套用模板，原有提示词可以直接修改。</p></div>
+    <div class="row customTitle"><h3>提示词</h3><button id="addTemplate" class="link">＋ 我的模板</button></div>
+    <div class="line20"><select id="customTemplate" aria-label="使用提示词模板"><option value="">不使用模板</option></select><button id="editTemplate" class="link" hidden>编辑</button></div>
+    <p class="hint" id="templateInfo" hidden></p><select id="templateSlot" hidden aria-label="套用模板的文本框"></select>
+    <div id="flowFields"></div>
+    <div id="flowSizeRow" class="flowSizeRow" hidden>
+     <div class="row customTitle"><h3>画幅</h3><span id="flowSizeOrig" class="hint"></span></div>
+     <p id="flowSizeNote" class="hint" hidden></p>
+     <select id="flowSizeMode" aria-label="本机工作流画幅">
+      <option value="keep">沿用原工作流画幅</option>
+      <option value="768x1024">768 × 1024（3:4 竖幅）</option>
+      <option value="896x1152">896 × 1152（7:9 竖幅）</option>
+      <option value="1024x1024">1024 × 1024（1:1 方形）</option>
+      <option value="1152x896">1152 × 896（9:7 横幅）</option>
+      <option value="1024x1536">1024 × 1536（2:3 竖幅）</option>
+      <option value="1344x768">1344 × 768（7:4 横幅）</option>
+      <option value="custom">自定义画幅…</option>
+     </select>
+     <div id="flowSizeCustom" hidden>
+      <div class="pair"><label>宽度（像素）<input id="flowWide" type="number" value="1024" min="384" max="2048" step="16"></label><label>高度（像素）<input id="flowHigh" type="number" value="1024" min="384" max="2048" step="16"></label></div>
+     </div>
+     <div class="ratioLive" id="flowRatioLive" aria-live="polite">
+      <div class="ratioBox" aria-hidden="true"><div class="ratioFrame" id="flowRatioFrame"></div></div>
+      <div class="ratioMeta"><strong id="flowRatioText">1:1 · 1024 × 1024</strong><span id="flowRatioOrient">沿用原工作流</span></div>
+     </div>
+     <p id="flowSizeWarn" class="notice bad" hidden></p>
+    </div>
+    <div id="flowPoseRow" class="flowPoseRow" hidden>
+     <div class="row customTitle"><h3>3D 骨架槽位（LoadImage）</h3><button type="button" id="flowPoseOpen" class="link" data-i="sliders">打开 3D 骨架</button></div>
+     <select id="flowPoseSlot" aria-label="绑定 3D 骨架到 LoadImage 节点"><option value="">不绑定 3D 骨架</option></select>
+    </div>
+    <p id="flowPoseHint" class="hint" hidden></p>
+    <div id="flowSeedRow" class="flowSeedRow" hidden>
+     <label>种子策略<select id="flowSeedMode"><option value="random">每次随机种子（推荐）</option><option value="fixed">固定种子</option><option value="keep">沿用原工作流种子</option></select></label>
+     <div id="flowSeedFixed" class="inline" hidden><input type="number" min="0" max="2147483646" id="flowSeed" value="42" aria-label="固定种子"><button type="button" class="iconbutton" id="flowDice" data-i="dice" title="换个种子" aria-label="换个种子"></button></div>
+    </div>
+    <p id="flowStatus" class="hint" role="status">选择一个工作流，或导入你自己的 ComfyUI JSON。</p>
+    <div class="line20"><button id="exportFlow" class="plain" disabled>导出 JSON</button><button id="makeFlow" class="primary" data-i="spark" disabled>生成图片</button></div>
+   </section>
+   <section class="panel editor" id="builtEditor" hidden>
+   <div class="row wordTop">
+    <div id="mode" class="tabs" aria-label="写稿来源"><button data-mode="lexicon" class="active">点选词库</button><button data-mode="web">网页写稿</button><button data-mode="api">API 写稿</button></div>
+    <div class="actions"><button class="link" id="manual">自填人物或描述</button><button class="light" id="reset" data-i="reset">重置</button></div>
+   </div>
+   <div class="row searchWords"><input type="search" id="wordSearch" placeholder="搜角色、作品、动作或氛围…" aria-label="搜索词库">
+    <span id="ideaHeading" hidden>你的画面想法</span><div class="tabs" id="countKeys"><button data-count="1">单人</button><button data-count="2">双人</button><button id="groupCount" type="button" hidden>群像 3+</button></div>
+   </div>
+   <div id="freeIdea" hidden>
+    <div id="groupCast" hidden><div class="identityGrid"><label data-name-slot="0"><b>A</b><input type="text" maxlength="48" id="castName0" aria-label="角色 A" placeholder="人物名或称呼"></label><label data-name-slot="1"><b>B</b><input type="text" maxlength="48" id="castName1" aria-label="角色 B" placeholder="人物名或称呼"></label><label data-name-slot="2"><b>C</b><input type="text" maxlength="48" id="castName2" aria-label="角色 C" placeholder="人物名或称呼"></label><label data-name-slot="3"><b>D</b><input type="text" maxlength="48" id="castName3" aria-label="角色 D" placeholder="人物名或称呼"></label><label data-name-slot="4"><b>E</b><input type="text" maxlength="48" id="castName4" aria-label="角色 E" placeholder="人物名或称呼"></label><label data-name-slot="5"><b>F</b><input type="text" maxlength="48" id="castName5" aria-label="角色 F" placeholder="人物名或称呼"></label></div><p class="hint">编号跟随人偶，不代表左右。先绑定名字，再描述互动。</p></div>
+    <textarea id="idea" maxlength="2000" aria-label="你的画面想法" rows="5" placeholder="可以只写人物名或原创外观，或补几处想保留的元素。例：银发女天文学家，海边天文台，晚霞。"></textarea>
+    <p class="hint">已写的内容优先保留，服装、动作、构图和光影可交给写稿模型补全。</p>
+   </div>
+
+   <p id="writingRisk" class="outputRisk" role="note">点选词库：固定拼接可能使动作、背景或服饰不协调，生成后请检查。</p>
+   <div id="wordRows"></div>
+   <div class="hint" id="requiredHint" hidden></div>
+   <p class="hint" id="pairHint" hidden></p>
+   <div id="wordTools"></div>
+   <div id="detailTerms" hidden></div>
+   <div id="baseFields" hidden>
+    <input id="gender" type="hidden" value="female"><input id="gender2" type="hidden" value="female">
+    <input id="people" type="hidden" value="1"><input id="complex" type="hidden" value="no">
+    <input id="name" type="hidden"><input id="series" type="hidden"><input id="name_en" type="hidden"><input id="series_en" type="hidden">
+    <input id="traits" type="hidden"><input id="traits_en" type="hidden"><input id="name2" type="hidden"><input id="name2_en" type="hidden">
+    <input id="series2" type="hidden"><input id="series2_en" type="hidden">
+    <input id="traits2" type="hidden"><input id="traits2_en" type="hidden"><input id="notes" type="hidden"><input id="notes_en" type="hidden">
+   </div>
+   <div class="writing">
+    <div class="row"><h3 id="writingTitle">提示词</h3><div class="actions"><div id="stageTabs" class="tabs"></div><button id="copyPositive" class="link" data-i="copy">复制</button></div></div>
+    <div id="liveText" aria-live="polite" tabindex="0"></div>
+    <div id="llmExtra" hidden><label class="complexCheck"><input type="checkbox" id="complexCheck">复杂场景</label></div>
+    <div id="webHelp" hidden><strong id="groupTemplate" hidden>群像模板 · 分角色写稿</strong><label>网页模板<select id="webTemplate"><option value="short">精简 · 省去占位样文</option><option value="full">完整 · 附字段示例</option></select></label><label>写稿模型（可选）<input id="webWriter" placeholder="按网页实际显示的名称填写" maxlength="68"></label><p class="hint">需求已随框架一起复制，整段发给网页模型。把回复粘回「分段 JSON」，不要放到 AI 助手的指令框。</p><div class="row"><button id="copyFrame" class="plain" data-i="copy">复制框架</button><a href="https://chat.deepseek.com/" target="_blank" rel="noopener noreferrer">DeepSeek 网页 ↗</a></div><a href="https://www.qianwen.com/" target="_blank" rel="noopener noreferrer">千问网页 ↗</a></div>
+<div id="apiHelp" hidden><p id="apiStatus" class="hint"></p><button id="apiPrefs" class="link">配置 DeepSeek ↗</button><button class="plain" id="apiWrite">调用 API 写稿</button></div>
+<label id="pasteField" hidden>分段 JSON<textarea id="reply" rows="5" placeholder="在此粘贴或编辑 JSON"></textarea></label>
+
+   </div>
+   <div class="setup">
+    <div class="technical">
+     <label>工作流<select id="route"></select></label>
+     <label>画幅<select id="size"></select></label>
+     <label>种子<div class="inline"><input type="number" min="0" max="2147483646" id="seed" value="42"><button class="iconbutton" id="dice" title="换个种子" aria-label="换个种子" data-i="dice"></button></div></label>
+    </div>
+    <div id="customDimensions" hidden>
+      <div class="pair"><label>宽度（像素）<input id="pixelsWide" type="number" value="1024" min="384" max="2048" step="16"></label><label>高度（像素）<input id="pixelsHigh" type="number" value="1024" min="384" max="2048" step="16"></label></div>
+      <div class="ratioLive" id="customRatioLive" aria-live="polite">
+       <div class="ratioBox" aria-hidden="true"><div class="ratioFrame" id="customRatioFrame"></div></div>
+       <div class="ratioMeta"><strong id="customRatioText">1:1 · 1024 × 1024</strong><span id="customRatioOrient">方形画幅</span></div>
+      </div>
+      <p class="hint">边长 384–2048，按 16 递增，总像素不超过 315 万。高分辨率更占显存，可能变慢或耗尽显存。</p>
+    </div>
+    <div id="groupDetailRow" hidden>
+     <label>二段细化<select id="groupDetail">
+      <option value="auto">自动 · 标准画幅高清</option>
+      <option value="1.5">高清 · 1.5 倍</option>
+      <option value="1.25">均衡 · 1.25 倍</option>
+      <option value="1">原尺寸 · 较快</option>
+     </select></label>
+     <span id="groupDetailHint" class="hint" aria-live="polite"></span>
+    </div>
+    <p id="resolutionWarning" class="notice bad" hidden></p>
+    <div class="technical assets">
+     <label>人物 LoRA<select id="character"></select></label><label>画风 LoRA<select id="style"></select></label><div class="lookField"><span class="fieldLabel">画风标签</span><select id="look" hidden></select><div class="lookPicker" id="lookPicker"><button type="button" id="lookTrigger" class="lookTrigger" aria-haspopup="listbox" aria-expanded="false"><span id="lookLabel">不添加</span><span class="lookCaret" aria-hidden="true">▾</span></button><div id="lookMenu" class="lookMenu" role="listbox" aria-label="选择画风技法词" hidden><div class="lookMenuHint">按住 Shift 滑过技法词，可查看对应画风组合</div><div id="lookOptions" class="lookOptions"></div></div></div></div><label>LoRA迁移<select id="remapLora"><option value="">不启用</option></select></label><label id="remapSourceBox" hidden>原始层数<select id="remapSource"><option value="28">Anima Base · 28</option><option value="40">Anima 2.9B · 40</option></select></label><label id="remapSaveBox" hidden><input id="remapSave" type="checkbox">保存迁移后文件</label>
+    </div>
+    <div class="row mini"><button class="link" id="routeList">工作流详情</button><span id="routeDesc"></span><button class="link" id="inventoryLink">管理 LoRA</button></div>
+    <div id="lookHint" class="hint"></div>
+   </div>
+   <div class="actionzone">
+    <section id="aiTools" hidden aria-label="我的快捷工具"></section>
+    <div id="precheck" class="notice" aria-live="polite">正在核对运行环境…</div>
+    <div class="finish"><button id="preview" disabled class="plain" data-i="file">检查提示词</button><button id="export" disabled class="plain" data-i="down">导出 JSON</button><button id="make" class="primary" data-i="spark" disabled>生成图片</button></div>
+   </div>
+  </section>
+  <div id="jointDock" hidden>
+    <div class="jointBox" id="jointBody">
+     <div class="figureStage">
+      <div id="figureTools">
+       <button type="button" id="figureCount" class="plain">＋ 添加人偶</button>
+       <button type="button" id="figureRemove" class="light" hidden>移除末位</button>
+       <div id="figureSlots" hidden></div>
+      </div>
+     <div class="jointSurface">
+      <canvas id="jointBoard" width="576" height="768" tabindex="0" aria-label="三维人偶。拖动圆点调姿势，拖空白处旋转，空格换点、方向键移动。" aria-describedby="jointMessage">拖动青色关节调整姿势</canvas>
+     </div>
+     </div>
+     <div class="jointOptions">
+      <div id="sceneTools" hidden>
+       <div class="actorTools"><button id="moveActor" type="button" aria-pressed="false">移动整人</button><button id="frontActor">置前</button><button id="backActor">置后</button><button id="resetStage">排齐</button></div>
+       <label class="actorResize">大小<input id="actorScale" type="range" min="32" max="125" value="100"><output id="actorZoom">100%</output></label>
+       <div class="actorPartner"><strong id="sceneStatus"></strong><label>与<select id="actorTarget" aria-label="互动对象"></select></label></div>
+       <div class="actorTools"><button data-link-pose="talk">交谈</button><button data-link-pose="gaze">对视</button><button data-link-pose="hands">牵手</button><button data-link-pose="highfive">击掌</button><button data-link-pose="pat">摸头</button><button data-link-pose="show">指星</button><button data-link-pose="swap">换位</button><button data-link-pose="">解除互动</button></div>
+      </div>
+      <div class="jointChoices" role="group" aria-label="骨架姿势">
+       <button type="button" data-shape="standing" aria-pressed="true">站姿</button>
+       <button type="button" data-shape="turn" aria-pressed="false">回眸</button>
+       <button type="button" data-shape="waving" aria-pressed="false">右手挥手</button>
+       <button type="button" data-shape="wave_right" aria-pressed="false">左手挥手</button>
+      </div>
+      <div class="yawButtons" role="group" aria-label="身体朝向">
+       <button data-yaw="0" type="button">正面</button><button data-yaw="-90" type="button">左侧</button>
+       <button data-yaw="180" type="button">背面</button><button data-yaw="90" type="button">右侧</button>
+      </div>
+      <div class="rigControls">
+       <label>转身 <input id="rigYaw" type="range" min="-180" max="180" value="0"><output id="yawValue">0°</output></label>
+       <label>俯仰 <input id="rigPitch" type="range" min="-40" max="40" value="0"><output id="pitchValue">0°</output></label>
+       <label>远近 <input id="rigDepth" type="range" min="-90" max="90" value="0" disabled><output id="depthValue">选关节</output></label>
+      </div>
+      <div class="jointHints">
+       <div id="jointFrame">全身 · 平视 · 768 × 1024</div>
+       <div id="jointMessage" role="status">拖圆点摆姿势，拖空白转身</div>
+       <div id="jointIssue" hidden></div>
+      </div>
+      <p id="poseRisk" class="outputRisk" role="note">姿势、手指和遮挡可能与人偶不同。</p>
+      <div class="jointButtons">
+       <button type="button" id="poseReset" class="plain">重置姿势</button>
+       <button type="button" id="poseEditor" class="primary" aria-pressed="false" disabled>应用骨架</button>
+      </div>
+     </div>
+    </div>
+   </div>
+  <dialog id="poseLarge" aria-label="3D 骨架控制">
+   <div class="row"><div class="actions"><h2>3D 骨架控制</h2><span id="jointState">仅预览</span></div><button id="closePose" class="iconbutton" data-i="close" aria-label="关闭骨架面板"></button></div>
+   <div class="line20"><button id="importPose" class="plain">导入骨架</button><button id="exportPose" class="plain">导出 JSON</button><button id="exportPosePng" class="plain">导出骨架 PNG</button><button id="largeHelp" class="link">实图与使用说明</button><input type="file" id="poseFile" accept=".json,application/json" hidden></div>
+   <div id="poseAdapterRow" class="poseAdapterRow" hidden>
+    <span id="poseAdapterBadge" class="badge"></span>
+    <label id="poseWeightBox" hidden>姿态权重<select id="poseWeight" aria-label="选择姿态控制权重"></select></label>
+   </div>
+   <p class="hint" id="poseFileHint">支持画笺骨架 JSON、OpenPose 18 / BODY_25 人体关键点。导入后先预览，确认再应用。</p>
+   <p role="status" id="poseReadStatus"></p>
+  </dialog>
+<dialog id="scaleDialog" aria-label="图片超分">
+ <div class="row"><h2>图片超分</h2><button id="scaleClose" class="iconbutton" aria-label="关闭超分" data-i="close"></button></div>
+ <p class="hint">用本机超分模型分块放大，另存新图，不重画构图。</p>
+ <div class="line20"><button id="scaleResult" class="plain">当前成图</button><button id="scaleFileButton" class="plain">选择本机图片</button><input type="file" id="scaleFile" accept="image/png,image/jpeg,image/webp" hidden></div>
+ <img id="scalePreview" alt="超分输入图" hidden>
+ <label>超分模型<select id="scaleModel"></select></label>
+ <label>输出尺寸<select id="scaleRatio"><option value="2">2 倍 · 推荐</option><option value="4">4 倍 · 更占内存</option></select></label>
+ <p id="scaleInfo" class="hint" role="status"></p>
+ <button id="scaleGo" class="primary" disabled>开始超分</button>
+</dialog>
+  <section class="panel canvas"><div class="row"><h2 data-i="frame">画布</h2><div class="actions"><button type="button" class="link" id="toggleRatioPreview" hidden>预览新画幅</button><span class="mono" id="dimension">768 × 1024</span><button class="light" id="refresh" data-i="refresh">刷新环境</button></div></div>
+    <div class="mat" id="mat"><div class="paper" id="paper">
+    <svg id="sketch" role="img" aria-label="原创山野暮色示意图" viewBox="0 0 480 640" preserveAspectRatio="xMidYMid slice">
+    <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#8baeb0"/><stop offset=".4" stop-color="#f4dabb"/><stop offset=".59" stop-color="#ffb584"/><stop offset="1" stop-color="#72958a"/></linearGradient>
+    <linearGradient id="lake" x2="0" y2="1"><stop stop-color="#f4c291"/><stop offset="1" stop-color="#5a918e"/></linearGradient>
+    <linearGradient id="ink" x2="0" y2="1"><stop stop-color="#386c6b"/><stop offset="1" stop-color="#123b42"/></linearGradient>
+    <filter id="noise"><feTurbulence type="fractalNoise" baseFrequency=".68" numOctaves="3" stitchTiles="stitch"/></filter>
+    <path id="pine" d="M0 0 -3 8 -1 7 -7 16 -3 15 -10 26 -5 24 -13 37 -6 34 -16 46 -10 44 -19 55 -2 51 -2 69H2V51L20 54 10 44 16 46 7 34 14 36 5 24 11 26 3 15 7 16 1 7 3 8Z"/>
+    </defs>
+    <path fill="url(#sky)" d="M0 0h480v640H0z"/><circle cx="290" cy="248" r="78" fill="#ffefc8"/>
+    <path fill="#ffeed1" opacity=".65" d="M0 187Q67 168 108 184Q147 169 215 195H0zm213 52q55-9 98 1 78-21 169-13v17H200zM0 261q49-12 91-4 47-13 82-4l61 13H0z"/>
+    <path fill="#c69f89" d="M0 299 60 280 84 290 155 252 182 263 220 248 287 301 345 273 364 282 480 225V430H0Z"/>
+    <path fill="#90a29b" d="M0 274 54 278 92 304 128 296 183 330 224 313 261 332 309 300 395 281 480 260V394H0Z"/>
+    <path fill="#65918a" d="M0 327 45 308 87 320 148 316 210 336 246 360 332 340 408 299 480 284V400H0Z"/>
+    <path fill="url(#lake)" d="M0 366h480v274H0Z"/>
+    <path fill="#ffdfae" opacity=".78" d="m236 369 108 1-37 5 19 4-78-1 34-4zm17 19 55-2 20 5-40 3zM173 413l156-2-20 3-104 3zm87 11 56 1-36 4zm-40 19 67-2 16 3z"/>
+    <path fill="#437877" d="M480 279 424 302 383 345 338 365 480 366ZM0 279 84 321 154 340 235 366 0 367Z"/>
+    <path fill="#f8dfb6" opacity=".8" d="M42 383h157l-104 3zm242 17h197l-47 3zm-195 40h96l-34 2z"/>
+    <g id="trees"></g>
+    <path fill="url(#ink)" d="M0 357 71 378 137 418 191 428 91 437 0 436ZM480 370 437 399 414 411 357 424 307 433 480 434Z"/>
+    <g fill="#254b50"><path d="M196 464q30 5 66-2l-15 9h-40z"/><path d="M229 464v-47l-24 42z" fill="#f9e5bc"/><path d="m233 431 18 27h-18z" fill="#d69673"/></g>
+    <path fill="#234f52" d="M0 485q50 2 96 25l102 16 136-5 84-39 62-3v161H0z"/>
+    <path fill="#123a40" d="m0 464 79 39 92 34 74 11 129-2 106-20v114H0z"/>
+    <g id="front"></g>
+    <path d="M100 150q9-1 14 5 8-10 17-10m17 14q6 0 10 5 5-6 11-6m-56 24q6-1 12 4 4-6 10-7" stroke="#34555c" fill="none" stroke-width="2"/>
+    <rect width="480" height="640" filter="url(#noise)" opacity=".12"/>
+    </svg><img id="result" alt="本次出图" hidden><span id="illustration">画幅示意</span></div></div>
+    <div class="caption"><div id="caption">生成后在这里查看图片</div><div class="row tools"><button class="light" data-i="image" id="history">最近出图</button><a id="saveImage" hidden download="ArtDesk.png" class="plain">保存图片</a></div></div>
+    <div id="afterArt"><button class="plain" id="rerollArt" hidden data-i="dice">换种子再出一张</button><button class="link" id="reviseArt" hidden>对图片感到不满意？点击调用 AI 进行修改</button><span id="modelReady" hidden></span></div>
+    <div id="job" class="job" hidden role="status"></div></section></div></section>
+<section id="album" class="view" hidden>
+ <div class="titlebar"><div><div class="eyebrow">LOCAL GALLERY</div><h1>图库 <span id="photoCount"></span></h1></div>
+ <div class="actions"><button id="photoBatch" class="plain" type="button" aria-pressed="false">批量管理</button><button id="photoRefresh" class="plain" data-i="refresh">刷新图库</button></div></div>
+ <div class="photoBar">
+  <input id="photoSearch" type="search" placeholder="搜索文件名、文件夹" aria-label="搜索图片">
+  <select id="photoFolder" aria-label="图片文件夹"><option value="">所有文件夹</option></select>
+  <select id="photoSort" aria-label="图片排序">
+   <option value="latest">最近修改</option><option value="oldest">最早修改</option><option value="created">最新创建</option>
+   <option value="name">名称 A → Z</option><option value="nameDesc">名称 Z → A</option>
+   <option value="largest">文件从大到小</option><option value="smallest">文件从小到大</option>
+  </select>
+  <select id="photoScale" aria-label="缩略图大小"><option value="180">紧凑</option><option value="240" selected>标准</option><option value="340">大图</option></select>
+ </div>
+ <div id="photoBatchBar" class="photoBatchBar" hidden><span id="photoSelected">已选 0 张</span><div class="actions"><button type="button" id="photoSelectAll" class="light">全选当前</button><button type="button" id="photoClearSel" class="light">取消选择</button><button type="button" id="photoBatchDelete" class="plain danger" disabled>删除所选</button></div></div>
+ <div class="hint" role="status" id="photoInfo"></div>
+ <div tabindex="0" id="photoGrid" aria-label="图片缩略图"><div id="photoSpacer"></div><div id="photoTiles"></div></div>
+ <dialog id="photoViewer" aria-label="图片预览">
+  <div class="row photoViewerHead"><div class="grow"><b id="photoName"></b><div id="photoMeta"></div></div>
+   <div class="actions"><button type="button" id="photoCopy" class="plain">复制图片</button>
+   <a class="plain" id="photoFull" target="_blank" rel="noopener noreferrer">原图 ↗</a>
+   <button type="button" id="photoDelete" class="plain danger">删除</button>
+   <button type="button" id="photoClose" class="light">关闭</button></div></div>
+  <div id="photoStage"><img id="photoBig" alt="图片预览"><span id="photoLoading" role="status"></span></div>
+  <div class="row"><button id="photoPrev" class="light">← 上一张</button><span id="photoPosition"></span><span id="photoActionMsg" class="hint" role="status"></span><button id="photoNext" class="light">下一张 →</button></div>
+ </dialog>
+ <dialog id="photoConfirm" aria-label="确认删除图片">
+  <h3>确认删除图片</h3>
+  <p id="photoConfirmText" class="hint"></p>
+  <div class="confirmActions"><button type="button" id="photoConfirmCancel" class="light">取消</button><button type="button" id="photoConfirmOk" class="plain danger">确认永久删除</button></div>
+ </dialog>
+</section>
+<section id="library" class="view" hidden><div class="titlebar"><div><div class="eyebrow">LOCAL ASSETS</div><h1>模型库</h1></div><button class="plain" id="rescan" data-i="refresh">重新扫描</button></div>
+<section class="panel ingest" id="dropArea" aria-labelledby="importTitle">
+ <div class="row wrap"><div class="grow"><h2 id="importTitle">拖入模型或 LoRA</h2>
+ <p class="hint">自动识别类型，核对目录后导入。支持多文件 · SafeTensors / GGUF · 原文件保留</p></div>
+ <button id="importPick" class="plain">选择文件</button><input type="file" id="importFiles" accept=".safetensors,.gguf" multiple hidden></div>
+ <div id="importQueue" hidden></div>
+ <div class="row wrap" id="importActions" hidden><span id="importMessage" class="hint" role="status"></span><div class="actions">
+ <button id="importCancel" class="light">清空列表</button><button id="importGo" class="primary">确认导入</button></div></div>
+</section>
+<div class="panel"><div class="row wrap"><div id="libraryTabs" class="tabs"></div><input type="search" id="query" placeholder="查找名称、文件名或底模" aria-label="搜索模型"></div>
+<p class="hint" id="folder"></p><div id="fileList"></div></div></section>
+<section id="downloads" class="view" hidden><div class="titlebar"><div><div class="eyebrow">RESOURCES</div><h1>下载中心</h1></div><button class="plain" id="net" data-i="pulse">检测原站与镜像</button></div>
+<div class="panel"><div class="row wrap"><h2>下载来源</h2><span class="hint">默认优先国内入口。手动开启系统代理后重新检测，原站可达则优先使用原站。</span></div>
+<div class="pair" id="sites"></div><p class="hint">部分站点需要代理。请在官网完成登录、申请权限或同意条款。浏览器登录只供官网使用，控制台不会读取你的浏览器账号。</p></div>
+<div class="panel topgap"><h2>下载 LoRA 到本机</h2><div class="dgrid"><label>站点<select id="site"><option value="hf">Hugging Face</option><option value="civitai">Civitai</option></select></label><label>保存分类<select id="role"><option value="character">人物</option><option value="style">画风</option></select></label><label>原站文件链接或 C 站版本号<input id="target" autocomplete="off" spellcheck="false"></label></div>
+<div class="row wrap"><label class="grow">只读访问令牌（受限文件可选）<input type="password" autocomplete="off" id="access" disabled placeholder="先检测原站，仅用于本次下载"></label><button class="primary" id="getLora" data-i="down">下载 LoRA</button></div><p class="hint" id="accessHint"></p><div id="transfer" hidden class="notice"></div></div>
+<div class="panel topgap"><div class="row wrap"><h2>模型与配套文件</h2><select class="small" id="filterRoute" aria-label="按工作流筛选资源"></select></div>
+<p class="hint">请按文件名从作者页面下载，放入对应目录。模型、编码器、VAE、LoRA 和插件均不随代码分发。安装后刷新 ComfyUI 再重新扫描。</p>
+<div id="resources"></div><h2 class="topgap">节点与插件</h2><div id="plugins"></div></div></section>
+<section id="monitor" class="view" hidden><div class="titlebar"><div><div class="eyebrow">DIAGNOSTICS</div><h1>运行诊断</h1></div><button class="plain" id="checkAgain" data-i="refresh">重新检测</button></div>
+<div class="panel"><div class="row"><h2>ComfyUI</h2><button class="link" id="setAgain">连接设置 ↗</button></div><div id="health"></div></div>
+<div class="panel topgap"><h2>近期任务与报错</h2><div id="events"></div></div>
+<div class="panel topgap"><h2>节点与文件检查</h2><div id="diagnostics"></div></div></section>
+</main>
+<dialog id="directorPanel" aria-label="AI 助手">
+ <div class="row"><h2>AI 助手</h2><button id="directorClose" class="iconbutton" aria-label="关闭 AI 助手" data-i="close"></button></div>
+ <div class="tabs" id="directorTabs"><button data-director="script">网页指令</button><button data-director="bridge">Harness</button><button data-director="chat">API 对话</button></div>
+ <section id="aiExample" aria-label="用法示例">
+  <div class="exampleBar"><span id="exampleNumber"></span><strong id="exampleName"></strong><button id="prevExample" class="link">上一例</button><button id="nextExample" class="link">下一例</button></div>
+  <p id="exampleText" aria-live="polite"></p>
+  <div class="exampleFoot"><span id="exampleTip"></span><button id="useExample" class="plain"></button></div>
+  <small id="exampleResult" role="status"></small>
+ </section>
+ <div id="configurePage" hidden>
+  <p>选择一种对话方式。开启后工作台底部会出现输入栏。</p>
+  <button class="connectChoice" id="chooseDsh"><strong>连接本机 Harness</strong><span>已安装 DeepSeek Harness，在客户端管理模型和账户。</span></button>
+  <button class="connectChoice" id="chooseApi"><strong>配置 API 对话</strong><span>自填模型和密钥，调用费用由你的账户承担。</span></button>
+  <p class="hint">只用网页指令不需要配置，也不会出现可直接对话的模型。</p>
+ </div>
+ <div id="scriptPage">
+  <p>把需求写在下面，复制后整条发给网页模型。模板在前，需求在最后，不用分两次发。</p>
+  <label>我的需求<textarea id="scriptWish" rows="2" maxlength="1200" placeholder="例：让 A 和 B 对视，保留衣服和场景，暂时不出图。"></textarea></label>
+  <div class="aiLine"><button class="plain" id="copyScript">复制指令模板和需求</button></div>
+  <p class="hint">若单独复制模板，请在末尾另起一行写需求再发送。把模型返回的指令 JSON 粘到下方。只想试示例，可直接「填入指令」。</p>
+  <label>动作或节点指令<textarea rows="5" id="aiScript" placeholder="粘贴画笺指令 JSON"></textarea></label>
+  <div class="aiLine"><button class="primary" id="applyScript">应用指令</button><button class="link" id="nodeList">查看节点</button></div>
+  <p class="hint">应用后不会自动出图。网页写稿请重新「复制框架」，把新稿粘回「分段 JSON」。手指接触和人物还原仍可能偏差。</p>
+ </div>
+ <div id="bridgePage" hidden>
+  <p>本机已安装 DeepSeek Harness？点「连接 Harness」即可回工作台，在底栏自带对话直出、<strong>/draw</strong>（<strong>/artdesk</strong>）与 <strong>/search</strong> 斜杠命令、智能语义分流，以及可切换的提示词框架（画笺默认 / 联网检索 / 自定义）。</p>
+  <div class="aiLine"><button id="pairAI" class="primary">连接 Harness</button><label class="aiCheck"><input type="checkbox" id="allowQueue">允许 Harness 提交本机出图任务</label></div>
+  <p class="hint">使用本机 DSH 的模型和账户，可能消耗额度。连接检查客户端，发送时才调用模型。最长 30 分钟，请保持页面打开。</p>
+  <details id="bridgeManual"><summary>使用其他 Harness 或外部对话框</summary>
+   <p>先打开指令桥，再把模板和需求发给项目根目录中的本机智能体。模板在前，需求在最后，同一条消息发出。若已单独发过模板，下一条直接说需求即可。</p>
+   <label>本次需求<input id="harnessWish" maxlength="1200" placeholder="例：让 B 摸 A 的头，先不出图"></label>
+   <div class="aiLine"><button class="plain" id="externalLink">打开指令桥</button><button class="plain" id="copyHarness">复制对话模板</button></div>
+   <p class="hint">外部指令桥供有终端能力的 AI 读取工作流并发送指令，本身不提供底栏模型。可信本机上的其他程序也可访问指令桥；完成后请断开。</p>
+  </details>
+ </div>
+ <div id="chatPage" hidden>
+  <p>开启后在底栏只写需求，模板自动附上，无需复制。带图时先选图，再写要求，一起发送。调用费用自付。</p>
+  <label>API 服务<select id="aiProvider"><option value="qwen">阿里云百炼 · 按量 API</option><option value="deepseek">DeepSeek 官方</option><option value="openai">OpenAI 官方</option></select></label>
+  <label>对话模型 ID<input id="aiModel" placeholder="使用参考图时请选择支持视觉的模型" maxlength="82"></label>
+  <label>专用 API 密钥<input id="aiSecret" type="password" autocomplete="off" placeholder="只在本页使用，与写稿密钥分开"></label>
+  <p class="hint">每次发送调用 1 次，需按工作流写稿时再调用 1 次。当前想法、对话、节点参数、稿件及你附上的图片会发送至上方服务。个人套餐请用 Harness。</p>
+  <button class="primary" id="toggleChat">开启 API 对话</button>
+ </div>
+ <p role="status" id="directorStatus"></p>
+ <div class="aiLine" id="aiControls"><button id="undoAI" class="link" disabled>撤销上次修改</button><button class="link" id="clearTune" disabled>恢复默认节点</button></div>
+ <pre id="aiPreview" hidden></pre>
+</dialog>
+
+<button hidden id="aiButton" title="拖动换位置，点击展开" aria-label="打开 AI 对话">AI</button>
+<section id="aiChat" aria-label="创作对话" hidden>
+ <div class="aiTop">
+  <strong id="aiSourceLabel">创作对话</strong>
+  <button class="link" id="chatSwitch" hidden></button>
+  <button class="link" id="chatThread" aria-expanded="false">对话记录</button>
+  <button class="link" id="chatClear" hidden>清空</button>
+  <button class="link" id="chatPrefs">设置</button>
+  <button class="link" id="chatHide">收起</button>
+ </div>
+ <div id="messages" role="log" aria-live="polite" hidden></div>
+ <div id="refStrip" hidden><img id="refThumb" alt="本次参考图" hidden><span>本轮带图 · 发送时交给所选模型</span><button class="link" id="dropRef" hidden>移除</button></div>
+ <div id="slashMenu" class="slashMenu" role="listbox" aria-label="斜杠命令" hidden></div>
+ <div class="composer">
+  <textarea id="aiText" aria-label="对话内容" rows="1" maxlength="3000" placeholder="输入 /draw 出图、/search 检索，或直接说话由 AI 自动判断…"></textarea>
+  <button id="sendChat" class="primary">发送</button>
+ </div>
+ <div class="aiBottom">
+  <button class="link" id="pickRef">＋ 参考图</button>
+  <input type="file" accept="image/png,image/jpeg,image/webp" id="refFile" hidden>
+  <button class="link" id="useResult" hidden>附上当前成图</button>
+  <button class="link" id="micStart" aria-pressed="false">语音输入</button>
+  <button class="link" id="micHelp" aria-label="语音使用条件">语音条件</button>
+  <select id="chatFramework" class="chatFramework" aria-label="提示词框架"><option value="artdesk">框架：画笺默认</option><option value="search">框架：联网检索</option><option value="custom">框架：自定义</option></select>
+  <button type="button" class="link" id="editFramework" hidden>编辑框架</button>
+  <label class="aiCheck"><input id="chatRender" type="checkbox">按需出图</label>
+ </div>
+ <div id="micState" role="status" hidden></div>
+ <small id="billing"></small>
+</section>
+<dialog id="frameworkDialog" aria-label="自定义提示词框架">
+ <div class="row"><h2>自定义提示词框架</h2><button id="frameworkClose" class="iconbutton" aria-label="关闭自定义框架" data-i="close"></button></div>
+ <p class="hint">启用「自定义框架」后，出图写稿将按下方要求组织画面与提示词（不再套用画笺默认写作细则），仅保留当前路线所需的分段 JSON 字段以便本机 ComfyUI 执行。内容保存在当前浏览器本地。</p>
+ <label>我的框架说明<textarea id="customFrameworkText" rows="7" maxlength="4000" placeholder="例：优先使用电影感自然光与简洁构图，人物与背景分层描述，英文标签控制在 25 词内…"></textarea></label>
+ <div class="confirmActions"><button type="button" id="frameworkReset" class="light">清空</button><button type="button" id="frameworkCancel" class="light">取消</button><button type="button" id="frameworkSave" class="primary">保存框架</button></div>
+</dialog>
+<dialog id="setupWizard" aria-labelledby="setupTitle">
+ <div class="row"><h2 id="setupTitle">初次配置向导</h2><div class="actions"><div class="tabs" id="setupModeTabs" aria-label="配置模式"><button type="button" data-setup-mode="guide" class="active">逐项配置</button><button type="button" data-setup-mode="all">全部设置</button></div><button id="setupClose" class="iconbutton" data-i="close" aria-label="关闭配置"></button></div></div>
+ <p class="hint" id="setupLead">按顺序逐项完成配置即可开始使用。暂时不需要的项目可直接跳过，之后随时点右上角小齿轮重新配置。</p>
+ <div id="setupGuidePane">
+  <div class="setupSteps" id="setupSteps" role="tablist" aria-label="配置步骤"></div>
+  <div id="setupStepBody"></div>
+  <div id="setupFeedback" class="notice" hidden role="status"></div>
+  <div id="setupError" class="notice bad" hidden role="alert"></div>
+  <div class="row setupFoot"><button type="button" class="light" id="setupSkipAll">跳过全部</button><div class="actions"><button type="button" class="plain" id="setupPrev" hidden>上一步</button><button type="button" class="plain" id="setupSkipStep">跳过此步</button><button type="button" class="primary" id="setupNext">保存并下一步</button></div></div>
+ </div>
+ <div id="setupAllPane" hidden></div>
+</dialog>
+<dialog id="modal"><div class="row"><h2 id="modalTitle"></h2><button class="iconbutton" data-i="close" id="close" aria-label="关闭"></button></div><div id="dialogBody"></div></dialog>
+<div id="toast" role="status" hidden></div><div id="lookShiftTip" class="lookShiftTip" role="tooltip" hidden></div></body></html>

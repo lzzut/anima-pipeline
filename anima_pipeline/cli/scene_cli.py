@@ -18,29 +18,30 @@ LABEL = "AnimaV2:SceneStudio"
 
 
 def _parser(studio):
-    parser = argparse.ArgumentParser(prog="custom_entry.py --studio", description="AnimaV2 SceneStudio: 文字生成、回放、编译与出图")
+    parser = argparse.ArgumentParser(prog="python -m anima_pipeline studio", description="AnimaV2 SceneStudio: 文字生成、回放、编译与出图")
     g = parser.add_mutually_exclusive_group()
     g.add_argument("--brief", help="场景简述（实时生成）")
     g.add_argument("--brief-file", type=Path, help="从 UTF-8 文件读取场景简述")
     g.add_argument("--draft", type=Path, help="回放已写好的模型 JSON")
     parser.add_argument("--dry-run", action="store_true", help="不调用文本 API 与 ComfyUI；有 draft 时可编译图")
     parser.add_argument("--text-only", action="store_true", help="只请求文本并编译，不提交出图")
-    parser.add_argument("--route", default="moss-gem", help="路线 ID 或 A–G 别名（B 可按 seed 自动准入内置画风；E 画风专线仅手选）")
+    parser.add_argument("--route", default="moss-gem", help="路线 ID 或别名（单采开放 api、anima_flow、nova_xl、animagine_xl，其余为双采）")
     parser.add_argument("--choose", action="store_true", help="先选路线，再选可用画风（watercolor/woodblock/retro 自动准入；水粉、青年漫画与自定义仅手选）")
-    parser.add_argument("--list-routes", action="store_true", help="查看当前角色可选路线并标明准入区别（自动可选 B，不含 E；手选全开）")
+    parser.add_argument("--list-routes", action="store_true", help="查看当前角色可选路线并标明画风准入区别")
     parser.add_argument("--list-loras", action="store_true", help="查看人物与画风 LoRA（watercolor/woodblock/retro 自动准入；水粉、青年漫画与自定义仅手选）")
-    parser.add_argument("--mode", choices=("portrait","complex","camera","auto"), default="auto")
+    parser.add_argument("--mode", choices=("portrait","complex","auto"), default="auto")
     parser.add_argument("--character", help="角色名称或人物目录中的别名")
     parser.add_argument("--series")
     parser.add_argument("--style", help="画风 ID（显式点名即手选；watercolor/woodblock/retro 可由程序自动准入；或 none）")
+    parser.add_argument("--look", default="off", help="画风组：off、random、auto 或从 1 开始的编号；只作用于 Anima 阶段")
     parser.add_argument("--style-weight", type=float, help="仅对本次点名画风调整模型权重，范围 (0, 2]，例如 0.45")
-    parser.add_argument("--style-branch", choices=("none","style_lora"), help="画风分支（“style_lora”让 B/兼容 Krea 路线按 seed 自动选用获准内置画风；“none”禁用）")
+    parser.add_argument("--style-branch", choices=("none","style_lora"), help="画风分支（“style_lora”让兼容 Krea 的双采路线按 seed 自动选用获准内置画风；“none”禁用）")
     parser.add_argument("--style-lora", help="已登记画风 ID 或相对文件名（显式点名即手选）")
+    parser.add_argument("--outfit-policy", choices=("auto", "original", "brief"), default="auto",
+                        help="人物 LoRA 服装：自动遵守锁定表、保留原装、手选按简报自然搭配")
     parser.add_argument("--character-lora", help="手选已登记的兼容人物权重 ID 或相对文件名")
     parser.add_argument("--lora-catalog", type=Path, default=Path(os.getenv("SCENE_LORAS", Path(__file__).resolve().parents[2] / "scene_loras")))
     parser.add_argument("--lora-root", type=Path, action="append", help="本机 LoRA 权重根目录，可重复指定")
-    parser.add_argument("--azimuth", type=float)
-    parser.add_argument("--elevation", type=float)
     parser.add_argument("--score", action="store_true", help="对成图调用项目已有的本机美学评分器")
     parser.add_argument("--repairs", type=int, choices=range(4), default=0, help="官方写作格式修订上限")
     facts = parser.add_mutually_exclusive_group()
@@ -244,7 +245,27 @@ def _select_input(args, studio, assets):
         args.brief = input("场景、服装、动作与光线：").strip()
 
 
-def _fact_context(args, pipeline):
+def _outfit_selection(args, selection):
+    if not selection.get("actors") and not selection.get("character_lora"):
+        if args.outfit_policy != "auto":
+            raise ValueError("--outfit-policy 仅用于已选择人物 LoRA 的路线")
+        if not args.character or not args.series:
+            return selection
+    from anima_pipeline.prompting import scope_policy
+    selected = scope_policy.tune_manual(selection, args.lora_catalog, args.series, character=args.character)
+    if not selected.get("actors") and not selected.get("character_lora"):
+        return selected
+    if args.outfit_policy != "auto":
+        selected["preserve_outfit"] = args.outfit_policy == "original"
+    if args.draft and selected["preserve_outfit"]:
+        params = args.draft.with_name("params.json")
+        previous = json.loads(params.read_text(encoding="utf-8-sig")).get("selection", {}) if params.is_file() else {}
+        if not previous.get("preserve_outfit") or previous.get("route_id") != selected["route_id"]:
+            raise ValueError("当前保留原装，旧稿可能含换装；请重新写作或手选 --outfit-policy brief 回放原稿")
+    return selected
+
+
+def _fact_context(args, pipeline, *, preserve_outfit=False):
     if not args.fact_card and not args.research:
         return ""
     if args.research:
@@ -265,8 +286,9 @@ def _fact_context(args, pipeline):
     if args.series and key.get("series", "").casefold() != args.series.casefold():
         raise ValueError("人物卡所属作品与本次要求不一致")
     traits = [evidence.identity_phrase(fact) for fact in card["facts"]
-              if not evidence.hidden_fact(fact) and not evidence.costume_fact(fact)]
-    return "\n核实的身份特征（换装按简报）：" + json.dumps(traits, ensure_ascii=False)
+              if not evidence.hidden_fact(fact) and (preserve_outfit or not evidence.costume_fact(fact))]
+    label = "核实的身份及原装特征：" if preserve_outfit else "核实的身份特征（换装按简报）："
+    return "\n" + label + json.dumps(traits, ensure_ascii=False)
 
 
 @functools.lru_cache(maxsize=1)
@@ -326,22 +348,12 @@ def _run(args, *, studio, pipeline, default_url, output_dir, scorer):
         profile, assets=assets, character=args.character, character_lora=args.character_lora,
         style=args.style, style_branch=args.style_branch, style_lora=args.style_lora,
         manual_style=manual_style, seed=args.seed)
+    selection = _outfit_selection(args, selection)
+    selection = studio.stage_looks.attach(selection, args.look, seed=args.seed, series=args.series)
     if args.style_weight is not None:
         if not selection["style_lora"] or not 0 < args.style_weight <= 2:
             raise ValueError("--style-weight 需要明确选择画风且强度在 (0, 2] 内")
         selection["style_lora"] = {**selection["style_lora"], "weight": args.style_weight}
-    if args.mode == "camera" and profile.mode != "camera":
-        raise ValueError("相机实验请选 G 线")
-    camera = None
-    if profile.mode == "camera":
-        if args.mode not in ("auto", "camera"):
-            raise ValueError("G 线的写作模式必须为 auto 或 camera")
-        camera = {"azimuth": args.azimuth if args.azimuth is not None else 45.0,
-                  "elevation": args.elevation if args.elevation is not None else 15.0}
-        if not -180 <= camera["azimuth"] <= 180 or not -90 <= camera["elevation"] <= 90:
-            raise ValueError("相机角度超出范围")
-    elif args.azimuth is not None or args.elevation is not None:
-        raise ValueError("仅 G 线支持指定相机角度")
     width = args.width or (896 if profile.requires_character_lora else 768)
     height = args.height or (1152 if profile.requires_character_lora else 1024)
     if args.denoise is not None and len(selection["stages"]) == 1:
@@ -354,7 +366,7 @@ def _run(args, *, studio, pipeline, default_url, output_dir, scorer):
     render = not (args.text_only or args.dry_run)
     run_id = uuid4().hex
     options = dict(route=profile.id, seed=args.seed, width=width, height=height,
-                   denoise=profile.denoise if args.denoise is None else args.denoise, camera=camera,
+                   denoise=profile.denoise if args.denoise is None else args.denoise,
                    prefix="SceneStudio/" + run_id, selection=selection)
     probe = studio.probe_graph(**options)
     brief = ""
@@ -367,11 +379,10 @@ def _run(args, *, studio, pipeline, default_url, output_dir, scorer):
             brief = args.brief_file.read_text(encoding="utf-8-sig") if args.brief_file else args.brief
             if not brief.strip():
                 raise ValueError("请输入具体画面")
+            preserve_outfit = selection.get("preserve_outfit", False)
             if args.character:
                 brief = "指定角色：" + args.character + "；" + (args.series or "") + "\n" + brief
-            if camera:
-                brief += f"\n机位：方位角 {camera['azimuth']}，俯仰角 {camera['elevation']}，按此视点写可见空间。"
-            brief += _fact_context(args, pipeline)
+            brief += _fact_context(args, pipeline, preserve_outfit=preserve_outfit)
             instruction = studio.writing_request(brief, profile, width=width, height=height,
                                                  selection=selection, mode=args.mode)
             if args.dry_run:

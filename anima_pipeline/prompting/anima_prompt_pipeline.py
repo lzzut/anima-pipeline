@@ -109,8 +109,37 @@ def sha(value):
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+V2_PROMPT_CONTRACT_WORKFLOWS = frozenset({"api", "anima_flow"})
+_RENDERER_FAMILIES = {
+    "api": "anima29",
+    "anima_flow": "anima29_flow",
+    "nova_xl": "sdxl",
+    "animagine_xl": "sdxl",
+    "moss-krea": "hybrid_moss_krea",
+    "moss-gem": "hybrid_moss_gem",
+    "krea-gem": "hybrid_krea_gem",
+    "krea_anima29": "hybrid_krea_anima29",
+    "anima29_krea": "hybrid_anima29_krea",
+    "krea_moss": "hybrid_krea_moss",
+    "moss_anima29": "hybrid_moss_anima29",
+    "moss_anima38": "hybrid_moss_anima38",
+    "moss_anima_base": "hybrid_moss_base",
+    "moss_base_layout_gem": "hybrid_moss_layout_gem",
+}
+
+
+def renderer_family(workflow):
+    name = str(workflow or "").strip().lower()
+    return _RENDERER_FAMILIES.get(name, name or "unknown")
+
+
+def uses_v2_prompt_contract(cfg, workflow):
+    allowed = getattr(cfg, "ANIMA_V2_CONTRACT_WORKFLOWS", V2_PROMPT_CONTRACT_WORKFLOWS)
+    return workflow in allowed and bool(getattr(cfg, "ANIMA_PROMPT_V2", False))
+
+
 def active(cfg, workflow):
-    return workflow in ("api", "anima_flow") and bool(getattr(cfg, "ANIMA_PROMPT_V2", False))
+    return uses_v2_prompt_contract(cfg, workflow)
 
 
 def evidence_digest(card):
@@ -3036,8 +3065,9 @@ class Session:
                 "for example highleg for a shorts-cut leg, school swimsuit and name tag for a plain one-piece swimsuit, "
                 "and text when no lettering is wanted. Always include emblem, logo and chest print unless the design "
                 "explicitly requires such a mark. Do not introduce wet details outside a wet-allowed theme; the compiler "
-                "preserves the existing wet-theme rule. For creative_theme use only the requested theme's clothing; do not"
-                " reconstruct the character's default costume from memory. Keep every supplied identity accessory in the "
+                "preserves the existing wet-theme rule. For creative_theme keep the theme recognizable within the chosen crop. "
+                "Preserve identity, pose, camera and silhouette; simplify clothing instead of forcing a change. Allow compatible "
+                "original details, trim and layers; never invent canonical facts. Keep every supplied identity accessory in the "
                 "picture by default, worn or placed within the crop when the theme makes wearing it odd, for example a "
                 "backpack set on the sand beside her. An occlusion reason must describe actual physical hiding by the "
                 "camera, crop or another object; a styling judgment such as 'not worn in this scene' is not an occlusion. "
@@ -3559,8 +3589,9 @@ class Session:
                 "setting, the place is the designer's choice and is not flagged for being unexpected, but flag a place "
                 "that contradicts scene_today.indoor. Flag an indoor scene_today candidate that shows rain, rain puddles, "
                 "snow or open sky inside the room; water that belongs to the place, such as a swimming pool, is fine. In "
-                "creative_theme flag distinctive original-costume components copied from default_outfit into the theme "
-                "outfit. costume_fact_ids also identifies explicit protective garment components misclassified as "
+                "creative_theme flag a garment conflict only for concrete visual incompatibility such as fused collars, impossible sleeves "
+                "or a broken body contour. A partial change, compatible original layers or extra ornament alone do not warrant repair. "
+                "costume_fact_ids also identifies explicit protective garment components misclassified as "
                 "accessories in older cards. These cannot be selected identity anchors for a creative outfit. When an "
                 "unwanted component appears both in prose and identity_fact_ids, report BOTH fields in this first review "
                 "so one repair can remove both sources. Do not mistake a supplied identity hair accessory or an "
@@ -3568,8 +3599,8 @@ class Session:
                 " small decorative motif on a newly designed garment does not by itself transplant an original costume "
                 "component. Compare the actual object, garment function and attachment: a printed motif or small trim on "
                 "new clothing is different from restoring the original hood, cape, gloves or other structural piece. "
-                "Similarity to a source word or motif alone is not a consistency error; require the actual prohibited "
-                "garment component or an explicit false claim that the new decoration is canonical. This does not permit "
+                "Similarity to a source word or motif alone is not a consistency error; require a visible structural "
+                "contradiction or an explicit false claim that the new decoration is canonical. This does not permit "
                 "selecting default_outfit as identity. Approved transferable personal accessories such as brooches, "
                 "pendants, earrings or sunglasses may remain on a new theme outfit. A fact described as an accessory at a "
                 "collar is not automatically a fixed original-garment component. Require explicit supplied evidence tying "
@@ -3940,7 +3971,8 @@ class Session:
             + light_consistency_instructions()
             + (visual_focus.review_instructions() if visual_focus.intents(self.audit) else "")
             + (inherited_design_review_instructions() if self.inherited_designs() else "")
-            + "For creative_theme remove reported original-costume leakage; do not reconstruct default clothes from memory.\n"
+            + "For creative_theme correct only the incompatible garment detail, if any. Preserve compatible layers, ornaments, identity, "
+            + "pose and framing. Never intensify garment weights or negatives to force a change.\n"
             + json.dumps(
                 {
                     "issues": issues,

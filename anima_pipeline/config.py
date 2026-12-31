@@ -32,7 +32,7 @@ CLIP_SKIP = -2
 WORKFLOW_POOL = ["api", "anima_flow"]
 SCENE_PRODUCTION_POOL = (
     "moss_anima38", "moss_anima29", "moss-gem", "moss-krea", "anima29_krea",
-    "gem", "moss_anime_turbo", "krea_style_lora", "nova_xl", "animagine_xl",
+    "nova_xl", "animagine_xl",
 )
 SCENE_PRODUCTION_SHARE = 1 / 3
 SCENE_PRODUCTION_REPAIRS = 1

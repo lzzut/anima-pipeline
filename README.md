@@ -1,177 +1,149 @@
-# Anima Pipeline：用 LLM 为不同人物、不同场景生成可执行的绘画提示词
+# Anima Pipeline · 画笺 ArtDesk
 
-这是一个本地二次元出图工具：先用 **DeepSeek V4 Flash 1017** 联网研究人物，再把人物事实、换装设计、动作、镜头、背景和光照整理成适合 **Anima-2.9B-preview-v1** 的提示词，交给本地 ComfyUI 生成图片。可手动选择人物和参数，也可让程序自动选角、选主题，并对同一提示词生成的候选进行本地美学排序。
+本地二次元多模型出图工作台与 LLM 提示词流水线：集 **可视化 Web 控制台（画笺 ArtDesk）**、**3D 骨架共享舞台（1–6 人）**、**14 条多模型单/双采工作流（默认 1.5× 二段细化）**、**AI 助手与独立 DeepSeek Harness 插件（`dsh-plugin/`）**，以及 **命令行联网研究 + 美学排序流水线** 于一体。
 
-项目的重点是让同一套流程用于**多个作品的人物和多种主题场景**，尽量减少事实混入、换装污染、动作与镜头争夺构图、光照矛盾等问题。默认画面是 `1girl, solo`；这里的“多人物”指人物池的覆盖范围，不能理解为已经解决多人同框、人物间属性绑定或复杂互动。
+> **样图声明**：所有展示图片均由本机工作流生成，图片仅供参考，实际出图效果会随底模、种子、提示词与硬件环境变化。本仓库展示的界面截图与全部样图均采用本项目设计的 100% 原创角色与脱敏环境生成，不含第三方商业角色，且已清除工作流与 EXIF 元数据。
 
-公开版只提供本地出图。自动发布、社交平台登录、排期、启动任务、跨次人物轮换池、长期黑名单、人物资料磁盘缓存和历史迁移处理均不包含在本仓库中。本次任务的提示词、证据、seed、候选、评分和实际提交工作流保存在当前输出目录中，方便复现和微调；这些生成记录不作为下一轮的提示词输入。自动选角另有短期冷却记录，详见 [数据与凭据边界](SECURITY.md)。
+[控制台完整说明](docs/ARTDESK.md) · [全部样图与提示词目录](docs/SAMPLES.md) · [功能边界速查](docs/ARTDESK.md#功能边界速查) · [14 条工作流 JSON](assets/workflows/artdesk/) · [DSH 插件 (`dsh-plugin/`)](dsh-plugin/) · [数据与安全边界](docs/SECURITY.md) · [第三方内容与许可](docs/THIRD_PARTY_NOTICES.md)
 
-## 实图示例
+---
 
-以下从真实运行中整理了 **19 张实图**：12 张新版 V2 提示词链样图、2 张较早 V2 环境样图，以及自选入口同一提示词的完整五个 seed 候选。展示副本保留原始画面与尺寸，不裁切、不修图，并移除工作流、EXIF 等元数据；实际正负提示词和采样参数单独放在 [`docs/sample_prompts.json`](docs/sample_prompts.json)。
+## 1. 开箱体验与控制台界面
 
-**时段与天气：**晨间园路、黄昏海滩、白昼雨庭、秋雨公园、星夜露台、雪夜庭院。
+安装依赖后在仓库目录运行 `python -m artdesk` 或双击 [ArtDesk.cmd](ArtDesk.cmd)（公开版默认仅监听 `http://127.0.0.1:8766/`）。
 
-![新版提示词链的时段与天气实图](docs/samples/time_weather.jpg)
+- **初次配置向导**：首次在浏览器打开会自动弹出 4 步逐项配置向导（① 本机 ComfyUI 服务地址 → ② 模型目录 → ③ 可选 DeepSeek 写稿 API → ④ 可选 AI 助手与语音输入）。暂不需要的步骤可单步或全部跳过，之后随时点击右上角小齿轮（⚙）即可重新打开。引导状态仅存于浏览器 `localStorage`，API Key 仅留内存、不写入磁盘。
+- **双工作区隔离**：默认进入「**我的工作流**」，直接读取本机 ComfyUI 已保存画布或导入 ≤ 5 MB 的 JSON，纯手填原提示词、默认不套模板，避免与自定义底模写法冲突；切换到「**画笺工作流**」即可启用离线点选词库、14 条路线自动编译、二段细化、3D 骨架与 AI 助手。详见 [工作流与独立工具](docs/ARTDESK.md#工作流与独立工具)。
 
-**姿势与视角：**侧身坐姿、背身回眸、俯视行走、倾斜构图、侧卧和俯视跪姿。图片展示实际落实程度；文字指令不能保证每个 seed 精确执行所有动作与镜头。
+![画笺 ArtDesk 初次打开的 4 步逐项配置向导（图片仅供参考）](docs/samples/ui_setup_wizard.png)
 
-![姿势与视角实图](docs/samples/pose_camera.jpg)
+![画笺工作流主界面：路线选择、高清 1.5 倍二段细化、画风标签与实时双段提示词预览（图片仅供参考）](docs/samples/ui_workspace.png)
 
-**自选入口与美学排序：**同一提示词、同一 int8 权重和 `euler + sgm_uniform` 设置，仅改变五个 seed。绿色框是程序按实际美学分选中的候选。
+---
 
-![自选入口真实五个 seed 与美学排序](docs/samples/custom_five_seeds.jpg)
+## 2. 3D 骨架共享舞台与多角色构图
 
-完整单图、雨夜灯光／雪景补充、参数、可观察效果及局限见 **[`docs/SAMPLES.md`](docs/SAMPLES.md)**。原来的[画风组合 A/B 对照图](docs/samples/artist_groups_ab.png)按原文件保留，作为历史参考，不混作新版提示词对照。
+在「画笺工作流」中，3D 骨架现通过 **3 类多路线适配器覆盖 10 条内置路线**：`MOSS 姿态 LoRA` 覆盖全部 5 条 MOSS 双采（`moss_anima29` / `moss_anima38` / `moss-gem` / `moss-krea` / `moss_anima_base`）、`SDXL OpenPose ControlNet` 覆盖 `nova_xl` / `animagine_xl`、`Anima LLLite 姿态补丁` 覆盖 `api` / `anima_flow` / `anima29_krea`；其中 **2–6 人共享舞台与区域身份蒙版锁定用于 `moss_anima29`**。点击顶栏「3D 骨架」即可在网页内直接拖拽关节与多人站位，支持 **1–2 人离线点选词库**、**3–6 人网页/API 群像（`ensemble-v1`）**，并可导入/导出画笺 JSON（`artdesk-pose-v1`）、单帧 OpenPose（COCO 18 / BODY_25）关键点，以及**一键导出 OpenPose-18 PNG** 或绑定到「**我的工作流**」的任意 `LoadImage` 槽位。
 
-这些是精选展示和一次完整候选组，不代表成功率或新版优于旧版的统计结论。新版样图来自公开代码隔离前的 V2 集成运行，其中部分复用了已批准人物资料；公开入口每次重新研究人物，不能将样图理解为公开版重新联网后必然得到完全相同的文本。
+![画笺 3D 骨架共享舞台界面：三人偶自由站位、互动快捷动作、缩放与前后层级控制（图片仅供参考）](docs/samples/ui_skeleton_stage.png)
 
-## 模型适配范围
+以下四组对照图均为**网页 3D 骨架输入（左）→ 本机 `MOSS SFT → Anima 2.9B` 1.5× 二段细化原图（右）**，全部采用 100% 原创角色，图片仅供参考：
 
-| 用途 | 当前适配基线 | 实际配置与边界 |
-|---|---|---|
-| 提示词生成与语义核对 | **DeepSeek V4 Flash 1017** | 默认 API 请求名 `deepseek-flash`，配置项 `DEEPSEEK_MODEL`。该名称是服务方别名，代码不能保证服务方永远将它固定到 1017；部署时请自行确认服务实际版本。 |
-| 绘图 | **Anima-2.9B-preview-v1** | `anima_pipeline/config.py` 中配置原生 bf16 和 int8 两种权重。文件名里的 `Anima` 是本仓库采用的模型名称；并非 Animagine XL。 |
-| 候选美学排序 | **`kawaimasa/kawai-aesthetic-scorer-convnextv2`** | Transformers 图像分类器，本地加载；不向该模型服务上传图片。 |
+### 单人示例（原创角色 · 左手挥手）
 
-**使用本项目时请注意：提示词设计、混合标签写法、事实契约、修正指令、thinking 工具回填及 token 限额，均围绕 DeepSeek V4 Flash 1017 + Anima-2.9B 这两个模型优化。换用其他对话模型或绘图模型，可能需要重新设计 API 适配、提示词编译、预算和采样参数，不应视为直接兼容。** 美学模型也针对其训练偏好排序，不保证符合每个人的审美。
+![网页 3D 骨架（左手挥手）与原创角色海音在海边石栏步道的全身成图对照（图片仅供参考）](artdesk/web/pose-wave.png)
 
-Anima 适合将熟悉的角色／作品标签与较详细的英文自然语言描述混合使用。标签提供人物、主题、风格锚点，关系句描述服装结构、身体接触、空间和光照。本项目不设“通用最佳字数”，也不把更长文本、更多质量词或更深阴影视为画质提升。复杂器械接触、左右手精确分工、罕见视角、脸部还原和细小饰品仍受绘图模型能力及 seed 影响。
+完整全身构图，未裁切：原创角色海音正面微笑，右手自然垂下、左手抬至脸侧挥手，双脚稳落海边石板地面。参数：`moss_anima29` 1.5× 细化（首段 `768×1024` → 二段 `1152×1536`）、种子 `920001`、画风标签 #2。
 
-当前人物选材上限为 **2026-07（含 7 月）**，按角色本人的首次公开登场日期处理；它不是“这个月以前所有人物模型都认识”的保证，也不禁止为已符合条件的人物查询较新的外观细节。来源版本、归属和明确排除的设计仍须一致。相关逻辑见 [`anima_pipeline/characters/anima_source_policy.py`](anima_pipeline/characters/anima_source_policy.py) 和 [`anima_pipeline/characters/character_gate.py`](anima_pipeline/characters/character_gate.py)。
+### 双人互动示例（原创角色 · 击掌）
 
-## 两条出图工作流
+![网页 3D 骨架（双人击掌）与原创角色林栖、白汐在阳光温室中的全身成图对照（图片仅供参考）](artdesk/web/pose-duo.png)
 
-两条线路使用同一组 Anima 权重和同一条提示词生成链，区别在本地 ComfyUI 图与采样方法：
+完整全身构图，未裁切：林栖与白汐立于同一水平地面，身高比例、接地线与掌心紧贴击掌接触对齐输入骨架。参数：`moss_anima29` + 区域蒙版 + 1.5× 细化（`1152×896` → `1728×1344`，降噪 `0.26`）、种子 `881001`（[查看全尺寸单图](docs/samples/oc_duo_highfive.jpg)）。
 
-| 线路 | 文件与节点 | 默认采样设置 |
-|---|---|---|
-| `api` | [`workflows/workflow_api.json`](workflows/workflow_api.json)，`KSampler` + `ModelSamplingAuraFlow` | 50 步，4 组组合可选或随机，见下表。 |
-| `anima_flow` | [`workflows/workflow_anima_flow.json`](workflows/workflow_anima_flow.json)，`AnimaFlowCorrectiveSampler` | 50 步，`cfg_mode=const`、`flow_solver=flow_euler`、`flow_schedule=flow_diffusers_linear_shift`、`flow_shift=3.0`。 |
+### 双人身高差互动示例（原创兄妹 · 轻抚头顶）
 
-`api` 的 4 组采样器组合为：
+![网页 3D 骨架（双人摸头）与原创兄妹周屿、周岁在薰衣草庭院的全身成图对照（图片仅供参考）](artdesk/web/pose-pat.png)
 
-| 采样器 | 调度器 | 步数 |
-|---|---|---:|
-| `euler` | `sgm_uniform` | 50 |
-| `res_multistep` | `linear_quadratic` | 50 |
-| `er_sde` | `beta57` | 50 |
-| `uni_pc` | `ddim_uniform` | 50 |
+完整全身构图，未裁切：较高人偶 A 与较矮人偶 B（比例 `0.90 / 0.81`）按同一水平地面脚底对齐，轻抚头顶动作、身高差与视线落点自然衔接。参数：`moss_anima29` + 区域蒙版 + 1.5× 细化（`1152×896` → `1728×1344`，降噪 `0.26`）、种子 `882001`（[查看全尺寸单图](docs/samples/oc_duo_headpat.jpg)）。
 
-CFG 会被本次画风策略统一设置：启用画风标签时为 **3.7**，不启用时从 **3.5～5.0** 随机取值，两条工作流都如此。不要仅看工作流模板里原先存下的 CFG／Flow 参数；运行时会用 `anima_pipeline/config.py` 的设置覆盖，并另存实际提交的图。
+### 三人共享舞台示例（原创角色 · 交谈 + 指星）
 
-默认输出尺寸为 **1024 × 1536**。原生 bf16 与 int8 可以手动选择或随机选择，速度、显存和结果差异需在自己的硬件上确认。节点、采样器名称及调度器必须在你的 ComfyUI `/object_info` 中可用；特别是 Flow 自定义节点和 `beta57`，不能只凭 JSON 文件存在就认定安装完成。
+![网页 3D 骨架（三人交谈与指星）与原创角色穗音、青岚、澄川在星空天文台露台的全身成图对照（图片仅供参考）](artdesk/web/pose-group.png)
 
-## 代码目录与入口
+完整全身构图，未裁切：左侧与中央面对面交谈，右侧抬头抬手指向星空；三人脚底同落石砖地面，各自身份与服装由骨架区域蒙版分别锁定。参数：`moss_anima29` + `ensemble-v1` + 1.5× 细化（`1152×896` → `1728×1344`，降噪 `0.26`）、种子 `880201`（[查看全尺寸单图](docs/samples/oc_trio_observatory.jpg)）。
 
-Python 实现按职责组织在 `anima_pipeline/` 包中，根目录只保留两个兼容启动脚本。工作流模板集中在 `workflows/`，标签库和文档分别保留在 `data/`、`docs/`。
+### 共享舞台核心机制与边界
 
-```text
-anima-pipeline/
-├── custom_entry.py               # 自选出图兼容入口
-├── pipeline_character.py         # 自动选角兼容入口
-├── anima_pipeline/
-│   ├── __main__.py               # python -m anima_pipeline
-│   ├── config.py                 # 模型、画风、采样和提示词链配置
-│   ├── paths.py                  # 项目资源路径
-│   ├── cli/                      # 自选菜单、自动选角与流程串接
-│   ├── characters/               # 人物卡、事实核验、来源和选材门控
-│   ├── prompting/                # 设计、写作、审查、修正与提示词编译
-│   ├── research/                 # 联网搜索、抓页与标签查询
-│   └── rendering/                # ComfyUI、评分与图片画廊
-├── workflows/                    # api / anima_flow 两条 JSON 模板
-├── data/                         # 静态标签库
-├── docs/                         # 使用说明、架构说明与样图
-├── .env.example
-└── requirements*.txt
-```
+1. **编号绑定身份，而非左右位置**：A–F 绑定对应人物名称与外观，可跨中线自由移动、缩放与调整「置前 / 置后」覆盖次序；遮挡时点击编号即可选中对应人偶。
+2. **快捷互动与精调**：选定发起人与互动对象后，可一键应用「交谈 / 对视 / 牵手 / 击掌 / 摸头 / 指星 / 换位」，再微调单关节深度与角度；点「应用骨架」生效，变更设定后需重新写稿。
+3. **两段协同 + 自适应区域蒙版**：MOSS 首段利用 [MOSS 姿态权重](https://huggingface.co/thedeoxen/MOSS-Image-pose-control-lora) 与完整场景描述构建站位、接地与光影；Anima 第二段按每位角色实际骨架生成柔边蒙版（含头冠/手部区域保留、按头径自适应羽化半径与前景优先遮挡扣除），将各角色英文条件约束至自身区域，同时保留全局光影与画风标签。
+4. **出图边界**：骨架属于扩散引导而非三维硬约束；手指接触、密集遮挡及 4 人以上小脸仍受 seed 与模型能力限制。多人模式禁用单人物 LoRA 与画风 LoRA（可叠加第二段画风标签）。
 
-在仓库根目录可使用 `python -m anima_pipeline custom` 或 `python -m anima_pipeline auto`，下文的旧启动命令也继续有效。`.env`、`data/`、`workflows/` 和默认 `output/` 均按项目位置定位，不依赖启动终端当前所在的目录。若从其他目录启动，使用兼容脚本的绝对路径，例如 `python "你的项目目录/custom_entry.py" --list`；无需手动设置 `PYTHONPATH`。不要直接执行包内的 `.py` 文件。
+| 写稿入口 | 适用人数 | 操作 | 出图风险 |
+|---|---|---|---|
+| 点选词库 | 1–2 人 | 直接点人物、场景、动作与氛围；启用骨架后由舞台互动替代预设双人互动词 | 固定拼接可能与复杂姿势冲突，出现背景简化、串脸或手部偏差 |
+| 网页写稿 | 1–6 人 | 先定编号与姿态、应用骨架，再复制框架交给网页模型并粘回分段 JSON | 网页模型可能漏人、混淆归属或写错接触关系，改姿态后须重写 |
+| API 写稿 | 1–6 人 | 同样先固定编号与姿态，显式点击后调用已配置的 DeepSeek 官方接口 | 可能计费；结构校验通过不等于画面、光影或手指必然无瑕疵 |
 
-代码调用请使用包名，例如 `from anima_pipeline.cli.custom_entry import generate`、`from anima_pipeline import config`。根目录兼容脚本保留 `generate`、`run_auto` 等常用函数导出；修改参数和内部开发时，统一导入包内模块。
+---
 
-## 安装和本地配置
+## 3. 14 条多模型路线、1.5× 二段细化与画质控制
 
-建议 Python 3.10 及以上，先安装并配置能够执行上述 Anima 工作流的 ComfyUI。模型权重、自定义节点、CUDA 和显存需求属于绘图环境，本仓库不捆绑权重或替你安装 ComfyUI。
+控制台内置 **4 条单采**（Anima 2.9B 原生、Anima Flow、Nova XL、Animagine XL）与 **10 条双采**（涵盖 `MOSS SFT`、`Anima 2.9B / 3.8B / Gem`、`Krea 2 Anime Turbo` 组合），围绕纯画质与提示词可靠性内置多项机制：
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-```
+- **全 10 组双采协作规则**：首段负责构图、站位、光照与角色辨识，二段按目标底模（Anima / Gem / Krea）的语言与风格特长精修五官、材质与层次，减少两段互相覆盖。
+- **全 10 条双采自适应 1.5× 二段细化**：单人默认 `768×1024 → 1152×1536`，多人默认 `1152×896 → 1728×1344`（可选 1.25× 均衡或原尺寸）。`artdesk/core/group_detail.py` 为全部 10 条双采按人数与倍率配置校准降噪表（保留已验证的 `MOSS → 2.9B` 单人 `0.28 / 0.32`、多人 `0.26 / 0.30`），并在复刻记录中写明实际 `detail_denoise`。
+- **防串色、防冲突与室内窗光自适应**：多角色构图拦截共享标签中的发色/瞳色/彩色服饰泄露（不误伤天空、枫叶等环境色）；校验景别与视角矛盾（如特写要求露出鞋履）；室内场景自动将室外光照映射为窗边定向光，避免强硬户外日光词破坏室内空间；按阶段与人数自动适配负向词（MOSS 反写实、人数防多余人物、引号内可见文字自动保护）。
 
-在 ComfyUI 中放好这些文件，实际名称不同则同步修改配置／工作流：
+---
 
-| 文件 | 常规目录 |
-|---|---|
-| `Anima-2.9B-preview-v1.safetensors` | `ComfyUI/models/diffusion_models/` |
-| `Anima-2.9B-preview-v1_int8_convrot.safetensors` | `ComfyUI/models/diffusion_models/` |
-| `qwen_3_06b_base.safetensors` | `ComfyUI/models/text_encoders/` |
-| `Anime_2.9B_vae(qwen_vae1).safetensors` | `ComfyUI/models/vae/` |
+## 4. 时段、天气与室内外光影实图（100% 原创角色）
 
-随机权重模式需要两种权重都可用；只有一种时，在自选入口中明确选择它，或调整 `ANIMA_MODEL_CHOICES`。`api` 模板的文本编码器类型是 `lumina2`，`anima_flow` 模板是 `stable_diffusion`，请按所用 Anima／ComfyUI 节点实现确认；不要未经验证套用到其他模型。
+以下 6 场景展示双采工作流（含 `moss_anima29` 1.5×、`moss-gem` 1.5× 与双人室内窗光区域蒙版）在清晨、黄昏、雨夜、秋日、月夜书屋与雪夜下的光影、材质与层次表现，图片仅供参考：
 
-当前 PowerShell 会话配置示例：
+![时段、天气与室内外窗光 6 场景原创角色实图拼图（图片仅供参考）](docs/samples/time_weather.jpg)
 
-```powershell
-$env:DEEPSEEK_API_KEY = '填写你自己的密钥'
-$env:DEEPSEEK_BASE_URL = 'https://api.deepseek.com'
-$env:DEEPSEEK_MODEL = 'deepseek-flash'
-$env:COMFY_URL = 'http://127.0.0.1:8188'
-```
+| 场景 | 原创角色 | 路线与参数 | 原尺寸单图 |
+|---|---|---|---|
+| 晨光花庭 · 丁达尔光束 | 若叶 | `moss_anima29` 1.5× (`1152×1536`) · Seed `920111` · 画风 #2 | [oc_01_morning_garden.jpg](docs/samples/oc_01_morning_garden.jpg) |
+| 晚霞天文台 · 暮光室内 | 沈晴 | `moss-gem` 1.5× (`1152×1536`) · Seed `910201` | [oc_02_sunset_dome.jpg](docs/samples/oc_02_sunset_dome.jpg) |
+| 雨夜灯街 · 积水倒影 | 夜雨 | `moss_anima29` 1.5× (`1152×1536`) · Seed `920113` · 画风 #2 | [oc_03_rain_neon.jpg](docs/samples/oc_03_rain_neon.jpg) |
+| 秋日枫阶 · 暖色逆光 | 枫羽 | `moss_anima29` 1.5× (`1152×1536`) · Seed `920114` · 画风 #2 | [oc_04_autumn_maple.jpg](docs/samples/oc_04_autumn_maple.jpg) |
+| 月光书屋 · 室内窗光双人 | 林栖 × 白汐 | `moss_anima29` 1.5× (`1728×1344`) · 区域蒙版 · Seed `910202` | [oc_05_moonlit_library.jpg](docs/samples/oc_05_moonlit_library.jpg) |
+| 雪夜暖灯廊道 · 冷暖对比 | 霜雪 | `moss_anima29` 1.5× (`1152×1536`) · Seed `920116` · 画风 #2 | [oc_06_snow_lantern.jpg](docs/samples/oc_06_snow_lantern.jpg) |
 
-也可以将 `.env.example` 复制为 `.env`，只填写 `DEEPSEEK_API_KEY`。**内置 `.env` 读取器只加载这个密钥；其他选项使用环境变量或修改 `anima_pipeline/config.py`。** `.env` 已在 `.gitignore` 排除，不要把真实值写进源码或截图。
+---
 
-默认由你启动 ComfyUI，程序只检查服务是否就绪。Windows 上若需要程序启动本地 ComfyUI，额外设置 `COMFY_DIR`、`COMFY_PYTHON`、`COMFY_AUTOSTART=1`；路径使用自己的安装位置。入口菜单的“9”也能修改本进程使用的路径。该功能只管理本地绘图服务，不创建操作系统计划任务；配置不写入长期用户设置。
+## 5. 画风标签对比与镜头视角控制
 
-### 启用美学排序
+![画风标签同 Seed 开关对比与低角度仰拍、高角度俯拍实图（图片仅供参考）](docs/samples/look_and_camera.jpg)
 
-基础依赖能运行菜单和出图调用；有效的美学排序还需要 PyTorch、Transformers 和评分模型。先按自己的 CPU／CUDA 环境安装合适的 PyTorch，再安装：
+- **上排（同 Seed 画风标签对照）**：单采 `Anima 2.9B`（`route="api"`，Seed `920201`，`768×1024`，原创角色星弥）。左侧关闭画风标签呈现偏赛璐璐动画质感，右侧仅开启画风标签 #2 即切换为厚涂暖光质感，角色与构图基干保持稳定。画风标签仅作用于支持的 Anima 阶段，与画风 LoRA 互斥。
+- **下排（镜头视角控制）**：`moss_anima29` 1.5× (`1152×1536`，画风 #2) 分别执行 **低角度仰拍**（晴岚海岸悬崖，Seed `920211`）与 **高角度俯拍**（澄夏喷泉庭院，Seed `920212`），透视纵深与人物动作各司其职。
 
-```powershell
-python -m pip install -r requirements-scoring.txt
-```
+---
 
-评分模块运行时设置 Hugging Face／Transformers 离线模式，需在**尚未导入本项目模块的新进程**中提前下载并验证模型：
+## 6. 同提示词多 Seed 抽卡与本机美学排序
 
-```powershell
-python -c "from transformers import pipeline; pipeline('image-classification', model='kawaimasa/kawai-aesthetic-scorer-convnextv2')"
-```
+![樱花海边铁道口同提示词 4 连 Seed 抽卡与本机美学评分优选（图片仅供参考）](docs/samples/multi_seed.jpg)
 
-若系统已设置 `HF_HUB_OFFLINE` 或 `TRANSFORMERS_OFFLINE`，先在下载用终端解除它们。评分器加载失败时会显示失败并返回 0 分；全体同分时随机选取，所以“程序有选中图”并不代表评分器正常。先确认实际评分可用，再使用五选一。
+保持完全相同的正负提示词、路线（`moss_anima29` 1.5× `1152×1536`，画风 #2）与采样设置，仅连续变更 4 个 seed（`930101`–`930104`），再由本机离线加载的 [`kawaimasa/kawai-aesthetic-scorer-convnextv2`](https://huggingface.co/kawaimasa/kawai-aesthetic-scorer-convnextv2) 按等级期望分自动打分（`1.15` / **`1.80` 优选推荐** / `1.01` / `1.22`），金框标出得分最高的 Seed `930102`。美学分反映当前批次审美模型偏好，不替代人工核查人物与手部细节。
 
-## 如何出图
+全部 18 组样图的脱敏正负提示词、路线与种子参数见 **[`docs/SAMPLES.md`](docs/SAMPLES.md)** 与 **[`docs/sample_prompts.json`](docs/sample_prompts.json)**。
 
-另有[多模型场景入口](docs/SCENE_STUDIO.md)：运行 `python custom_entry.py --studio --choose --dry-run` 可先选路线和画风、预览对应的写作要求。入口提供 26 条路线，包括 Anima、MOSS、Krea、双采、布局及 XL 人物路线；同一简报按各自底模分段写作，旧稿可回放。XL 只有用 `--character` 指定人物，且登记了匹配底模的本机人物 LoRA 后才可选。按需准备相应 ComfyUI 节点和权重；下方原入口仍按原有规则生成。
+---
 
-**自选入口：**
+## 7. 独立工具与本机工作流管理
 
-```powershell
-python custom_entry.py --list
-python custom_entry.py --dry-run
-python custom_entry.py
-```
+- **我的工作流**：读取本机 ComfyUI 已保存画布或导入自定义 JSON（≤ 5 MB），支持自定义模板占位符 `{{prompt}}`、采样器种子策略（随机/固定/沿用）与「换种子再出一张」；支持**实时比例画幅调整**（自动识别 `Empty*LatentImage`、`PrimitiveInt` 宽高节点与 `RSMultiCharacterSampler`，`GetImageSize` 自动画幅工作流给出明确提示），以及 **`LoadImage` 3D 骨架槽位绑定**（一键注入渲染后的 OpenPose-18 骨架图或导出含控制图的骨架 ZIP 包）。
+- **图片超分**：调用 ComfyUI 原生分块放大节点，支持当前成图或本机 PNG/JPEG/WebP（上限 315 万像素、单边 ≤ 4096），优先排序动漫专用 2×/4× 权重，另存不覆盖原图。
+- **本机图库**：索引已配置 ComfyUI 输出（向下两层）与工作台成图，支持目录筛选、排序、快捷键看图、悬停/大图一键**复制图片**到本机剪贴板（`Ctrl+C`）、**单张/批量删除**（二次确认后永久删除原图与缩略图缓存，不经外部服务）；缩略图缓存在本机 `output/artdesk/gallery-cache`（约 768 MiB 自动回收），不向外发图。
+- **拖入模型库与 Anima LoRA 迁移**：支持 SafeTensors 张量头自动分类与 GGUF 导入（单文件 ≤ 64 GiB，不覆盖同名文件）；配合 [ComfyUI-Anima-Remap](https://github.com/shin131002/ComfyUI-Anima-Remap) 支持 Anima 28→40、28→52、40→52 单人人物 LoRA 跨层临时迁移。
+- **运行诊断与下载中心**：按路线列出缺件与来源，区分目录扫描、站点可达与实际成图；实时读取 ComfyUI 显存、队列与近期节点错误摘要。
 
-菜单顺序是：工作流 → 权重 → KSampler 组合（仅 `api`）→ 画风组合 → 人物和作品中英文标签、外观版本 → 18 主题之一 → 背景来源 → 1 张或五选一 → 起始 seed。支持不加画风标签、指定组合或随机；起始 seed 留空则随机，五选一指定 seed 时连续 `+1`。当前 seed 范围是 `0..2147483647`，连续候选也必须在范围内。完整用法见 [`docs/CUSTOM_ENTRY.md`](docs/CUSTOM_ENTRY.md)。
+---
 
-**人物 LoRA 与社区查询：** 公开版默认关闭社区联网。启用后可通过独立的免代理连接查询 Civitai 与 Hugging Face，支持同摘要副本回退、分段续传和本机复用。配置 ComfyUI 后，可按 [操作说明](docs/SCENE_STUDIO.md#社区人物-lora) 开启。人物范围按实际底模、角色和作品分别判断，超出原生范围必须同时满足社区可核实 20 名不同人物和当前角色权重校验通过。模型权重、社区索引和第三方插件不随仓库分发。详见 [第三方说明](THIRD_PARTY_NOTICES.md)。
+## 8. AI 助手与独立 DeepSeek Harness 插件（`dsh-plugin/`）
 
-**自动本地出图入口：**
+顶栏「**AI 助手**」提供三种通道，共用同一套白名单 `v: 1` 动作与节点指令协议（不执行任意代码或系统命令）：
 
-随机运行时默认约 1/3 的任务尝试[多模型自动生产池](docs/SCENE_STUDIO.md)，其余沿用 Anima 的两条工作流。新路线包括 MOSS、Krea、Gem、双采与需人物 LoRA 的 XL。程序先检查人物资格、模型和节点，再按实际底模写作。指定 `--workflow api` 或 `--workflow anima_flow` 可固定使用原有链路。
+- **免密钥网页指令（立即试用）**：切到「画笺工作流」→ MOSS SFT → Anima 2.9B 普通场景 → 顶栏「AI 助手 → 网页指令 → 填入指令 → 应用指令」，无需 API Key 即可在骨架画布预览「A 摸 B 的头」，不会自动出图。
+- **内置 DeepSeek Harness 对话直出（安装工作台自带，非独立插件）**：连接 Harness 后即可在底栏直接对话出图与精细调图——支持**斜杠命令**（`/draw` / `/artdesk` 显式进入出图模块、`/search` 纯检索问答防误触、`/framework` 切换提示词框架、`/status` 免额查状态）与**智能语义分流**（不输斜杠时自动区分「出图」与「检索」）；提示词框架默认走画笺内置框架，也可切换为「联网检索」或「自定义框架」。同样支持 API 对话、一键附图修改及基于 [Handy](https://handy.computer/) + [Handy Voice](https://github.com/lzzut/handy-voice) + Node.js 22+ 的本机离线中文语音输入。12 个可复制场景模板见 [AI 助手使用说明](docs/ARTDESK.md#ai-助手对话调节点改动作)。
+- **可选 DSH 外部桥接包（[`dsh-plugin/`](dsh-plugin/)）**：除工作台内置能力外，仓库同时附带可装入 DeepSeek Harness 客户端侧的 Cordis 插件包 `dsh-plugin-artdesk`（`>= 0.2.0-rc.1`），向客户端智能体注册三个工具：
+  - `artdesk_status`：通过 `GET /api/options` 与 `POST /api/link`（`{ op: "state" }`）读取当前版本、可用路线、骨架站位与节点状态。
+  - `artdesk_send_plan`：校验 `plan.v === 1` 与序列化体积 ≤ 50,000 字节并阻断疑似密钥字段后，向已开启指令桥的画笺标签页投递计划，严格遵守工作台自身的 `allowQueue` 出图许可开关。
+  - `artdesk_draw`：高层直出工具，支持 `framework`（`artdesk` / `search` / `custom`），仅在用户显式 `/draw` / `/artdesk` 或明确要求出图时触发，不干扰普通搜索问答。
+  - `artdesk_draw`：高层直出工具，支持 `framework`（`artdesk` / `search` / `custom`），仅在用户显式 `/draw` / `/artdesk` 或明确要求出图时触发，不干扰普通搜索问答。
+  - **严格仅回环**：仅允许 `127.0.0.1` / `localhost`，拒绝重定向与非回环目标。支持直接从 GitHub 安装（`dsh plugin --profile web add "github:lzzut/anima-pipeline#path:/dsh-plugin"`），配置与用法见 [`dsh-plugin/README.md`](dsh-plugin/README.md)。
 
-```powershell
-python pipeline_character.py --dry-run
-python pipeline_character.py --workflow moss_anima38 --dry-run
-python pipeline_character.py --workflow api --count 1 --theme 和服
-python pipeline_character.py --workflow anima_flow --count 5 --route deepseek
-```
+---
 
-每次命令只运行一次本地任务。自动入口先选人物／主题、规范标签并通过人物范围门控，再进入与自选入口相同的“人物预检 → 设计 → 写作 → 审查 → 出图 → 选图”流程。它可以在人物证据确实不可用且达到修正上限时更换人物；自选入口保持你的选人，失败则明确结束。两者都不会向社交平台发送内容。
+## 9. 命令行工作流（自选 / 自动 / 多模型场景入口）
 
-**“两条工作流”与“背景来源”不同。** 背景来源 `mixed` 默认约 1/3 从主题场景清单选一个、2/3 由 DeepSeek 设计地点；`fixed` 固定使用场景清单，但并非锁定同一张背景图；`deepseek` 由模型设计。室内外、时段、天气、季节和主题约束会一并协调。“背景”主题仍保留角色，表示偏向保留原装、设计环境，不是纯风景模式。
+除可视化画笺控制台外，本仓库完整保留可脚本化的命令行出图流水线：自动模式先用配置的文本模型联网研究人物，再将事实、换装、动作、镜头、背景与光照逐层协调为可执行提示词，提交本地 ComfyUI 并按本机美学模型排序选图。命令行自动流程默认 `1girl, solo`。
 
-## 提示词生成链：先拆职责，再协调画面
+### 提示词生成链：先拆职责，再协调画面
 
 ```mermaid
 flowchart TD
@@ -192,71 +164,122 @@ flowchart TD
   N --> O[本地美学排序与图片画廊]
 ```
 
-1. **研究和写作分开。** `anima_pipeline/prompting/prompt_refinement.py` 搜索人物资料并读取正文，`anima_pipeline.prompting.anima_prompt_pipeline.Session.fact_card` 将可追溯引文变成结构化事实。网页只作不可信资料，不接收其中的操作指令；未查实的细节不伪装成官方设定。
-2. **先核对事实，再设计。** 发型、瞳色、标志饰品、体型和原装分别存放，每条事实带来源、逐字引文、版本和可见部位。审查需判断引文是否支持该人物的该属性，不能只满足“这句话出现在网页里”。细分术语和数量／附着位置也需保真。
-3. **人物身份与换装分离。** 换装写作输入剔除原装披肩、手套等服装事实，保留有依据的身份特征；眼睛颜色必须写成 `gray-purple eyes` 等完整属性短语。衣服的配色、剪裁、材料、饰品相互配合，并结合人物资料，而非所有人物套一套服装。
-4. **让画面设计拥有明确职责。** 服装层确定设计，场景层确定一个可执行动作，构图层统一视角、裁切、人物位置和画面内背景。`pose` 说明身体／接触关系，`composition` 说明镜头；隐藏的脚、衣服背面等不能继续在其他字段里被要求展示。
-5. **背景和光照按同一空间设计。** 环境层只改场景、光照及获准的可见性依赖，保留人物、服装和动作意图。以可辨认的地点、前中远景、材质、主光方向和反射关系提高完整性；室外泳装需读得出沙滩／海浪／海域，和服禁止摊位背景，运动优先避免复杂器械操作。
-6. **最后协调及有限修正。** 最终视觉协调只处理动作、表情、镜头的文字一致性，不把服装或环境推倒重写。审查发现问题后，只能修改被指出的字段及直接相关依赖，并再次验证；不靠不断生成新稿来掩盖失败。
-7. **编译和渲染有边界。** 编译器拥有身份事实和体型字段，写作层拥有创意画面。最终提示词和可见性契约经核对后冻结；渲染端只按规则注入本次画风组合、传入 seed／采样设置，并保存实际提交值，避免后处理偷偷改变已批准正文。
+详细调用顺序、修正边界（人物事实最多 2 轮、画面修正最多 3 轮、单次任务预算恢复）与微调地图见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 
-详细调用顺序、输入／输出、修正边界、预算以及微调地图见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
+### 两条 CLI 工作流与 14 路线场景入口
 
-## 修正上限、费用与失败
+| 线路 | 文件与节点 | 默认采样设置 |
+|---|---|---|
+| `api` | [`assets/workflows/workflow_api.json`](assets/workflows/workflow_api.json)，`KSampler` + `ModelSamplingAuraFlow` | 50 步，4 组采样器组合可选或随机：`euler+sgm_uniform` / `res_multistep+linear_quadratic` / `er_sde+beta57` / `uni_pc+ddim_uniform` |
+| `anima_flow` | [`assets/workflows/workflow_anima_flow.json`](assets/workflows/workflow_anima_flow.json)，`AnimaFlowCorrectiveSampler` | 50 步，`cfg_mode=const`、`flow_solver=flow_euler`、`flow_schedule=flow_diffusers_linear_shift`、`flow_shift=3.0` |
+| `--studio` | [`assets/workflows/artdesk/`](assets/workflows/artdesk/) 14 条路线 | 4 单采 + 10 双采，按底模分段写作并支持旧稿回放，见 [`docs/SCENE_STUDIO.md`](docs/SCENE_STUDIO.md) |
 
-人物事实修正最多 **2 轮**，每轮“修改 → 再核对”。自动入口因证据不足或事实修正耗尽，最多更换 **2 次人物**，即最多处理 3 个人物；选角门控最多 9 次候选尝试。网络、密钥或无效审查契约问题不当成人物问题来盲目换人。自选入口不偷偷更换人物。
+启用画风标签时默认 CFG 为 **3.7**，不启用时从 **3.5–5.0** 随机取值；命令行默认尺寸 **1024 × 1536**，支持原生 bf16 与 int8 权重。人物选材上限为 **2026-07（含 7 月）**（按角色首次公开登场日期），规则见 [`anima_pipeline/characters/anima_source_policy.py`](anima_pipeline/characters/anima_source_policy.py) 与 [`anima_pipeline/characters/character_gate.py`](anima_pipeline/characters/character_gate.py)。
 
-默认开启分阶段设计时，画面文本修正上限是 **3 轮**；仍无法通过时停止，不提交 ComfyUI。常用设计／稳定写作／画面修正输出限额为 **32,000 token**，事实及语义审查为 **48,000 token**。仅当 API 明确报告输出预算耗尽，允许升到 **64,000 token** 恢复：事实预检范围一次，后续全部提示词阶段共享一次，不逐环节重置。上限包含模型推理与输出预算，不代表每次实际消耗这些 token。
+### 安装与本地配置
 
-各阶段调用还受会话请求数上限约束，详见运行数据中的 `request_limit`、`role_budgets`、`requests` 和 `budget_recovery_scope`。固定价格不写死；实际开销取决于模型版本、来源可用性、工具费和修订次数。`anima_pipeline.cli.pipeline_character.usage_summary()`、`anima_pipeline.research.web_search.web_usage_summary()` 可用于本进程核算，不能把输出上限直接当账单。
+建议 Python 3.10+ 与可运行对应工作流的本地 ComfyUI（本仓库不捆绑模型权重）：
 
-## 美学评分和五选一
-
-五选一模式先生成一份通过检查的主提示词，再保持其正文、权重、采样器和画风组合一致，换 5 个 seed；不是调用 5 次完整 LLM 链。现有写作契约可能同时包含姿势备选字段，默认 `ANIMA_SAME_PROMPT_SEEDS=True` 时仍只渲染主稿。
-
-评分器 `kawaimasa/kawai-aesthetic-scorer-convnextv2` 返回等级概率，本项目按 **SS=5、S=4、A=3、B=2、C=1** 计算加权期望分。取最高分，有效分数相同时随机选一张；所有候选保留。评分比较针对当前批次，不是画质百分制，也没有通过分数保证角色像、四肢正确或背景合理。
-
-默认没有启用额外的眼部 VLM 检查；顶部裁切像素惩罚函数目前返回 0。`identity_judge` 等兼容函数的存在不代表默认执行了人物身份审图。文字一致性与美学排序都需要配合查看实际图片。
-
-## 输出与微调入口
-
-```text
-output/custom 或 output/automatic/
-  日期/本次任务/
-    查看图片.html
-    图片/
-      全部候选图/stable/   # 文件名含 seed
-      程序选中图/
-    数据/
-      提示词会话/          # 本任务来源、阶段输入输出、事实审查与修订
-      候选记录/            # 实际正负提示词与 seed
-      实际工作流/          # 提交到 ComfyUI 的图
-      *_aesthetic_selection_*.json  # 本地评分模型、候选分数与选中路径
-    last_entry.json
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 ```
 
-输出目录实际还包含微秒和随机短标识，避免同一秒任务重名。图片和数据分开放置，打开 `查看图片.html` 可比较候选并进入其提示词记录。ComfyUI 自己的输出目录也可能保留一份图片，这是本地绘图服务的行为。
+Anima 2.9B 常规权重放置位置（文件名不同时请同步调整 `anima_pipeline/config.py`）：
+
+| 文件 | 常规目录 |
+|---|---|
+| `Anima-2.9B-preview-v1.safetensors` | `ComfyUI/models/diffusion_models/` |
+| `Anima-2.9B-preview-v1_int8_convrot.safetensors` | `ComfyUI/models/diffusion_models/` |
+| `qwen_3_06b_base.safetensors` | `ComfyUI/models/text_encoders/` |
+| `Anime_2.9B_vae(qwen_vae1).safetensors` | `ComfyUI/models/vae/` |
+
+PowerShell 会话环境变量示例（也可将 `.env.example` 复制为 `.env`，内置 `.env` 读取器仅加载 `DEEPSEEK_API_KEY`）：
+
+```powershell
+$env:DEEPSEEK_API_KEY = '填写你自己的密钥'
+$env:DEEPSEEK_BASE_URL = 'https://api.deepseek.com'
+$env:DEEPSEEK_MODEL = 'deepseek-flash'
+$env:COMFY_URL = 'http://127.0.0.1:8188'
+```
+
+**常用启动命令**：
+
+```powershell
+# 启动可视化画笺控制台（默认 http://127.0.0.1:8766/）
+python -m artdesk
+
+# 多模型 14 路线场景入口预览
+python -m anima_pipeline studio --choose --dry-run
+
+# 自选命令行入口（详见 docs/CUSTOM_ENTRY.md）
+python -m anima_pipeline custom --list
+python -m anima_pipeline custom --dry-run
+python -m anima_pipeline custom
+
+# 自动本地出图入口（单次本地任务，无平台发布）
+python -m anima_pipeline auto --dry-run
+python -m anima_pipeline auto --workflow moss_anima38 --dry-run
+python -m anima_pipeline auto --workflow api --count 1 --theme 和服
+python -m anima_pipeline auto --workflow anima_flow --count 5 --route deepseek
+```
+
+**启用本机美学排序**（需按 CPU/CUDA 环境先安装 PyTorch）：
+
+```powershell
+# 先在 requirements.txt 中取消 torch / transformers 注释，或直接安装：
+python -m pip install "torch>=2.2" "transformers>=4.46,<5"
+python -c "from transformers import pipeline; pipeline('image-classification', model='kawaimasa/kawai-aesthetic-scorer-convnextv2')"
+```
+
+评分器按 **SS=5、S=4、A=3、B=2、C=1** 计算加权期望分；运行时启用离线模式，需提前在新进程中完成下载验证。完整参数菜单与社区人物 LoRA 可选查询（默认关闭）分别见 [`docs/CUSTOM_ENTRY.md`](docs/CUSTOM_ENTRY.md) 与 [`docs/SCENE_STUDIO.md`](docs/SCENE_STUDIO.md#社区人物-lora)。
+
+### 代码目录与微调地图
+
+```text
+anima-pipeline/
+├── ArtDesk.cmd                   # Windows 一键启动画笺控制台
+├── anima_pipeline/               # 命令行流水线（custom / studio / auto / artdesk）
+│   ├── config.py                 # 模型、画风、采样、预算与提示词链配置
+│   ├── paths.py                  # 统一资源路径定位
+│   ├── cli/                      # 自选菜单、场景入口与自动选角
+│   ├── characters/               # 人物卡、事实核验、来源与选材门控
+│   ├── prompting/                # 设计、写作、审查、修正与提示词编译
+│   ├── research/                 # 联网搜索、抓页与标签查询
+│   └── rendering/                # ComfyUI、美学评分与图片画廊
+├── artdesk/                      # 画笺可视化控制台（python -m artdesk）
+│   ├── server.py / harness.py / bridge.py
+│   ├── core/                     # 编译引擎、词库、二段细化与导出
+│   ├── pose/                     # 3D 骨架、多路线适配器、区域蒙版与群像
+│   ├── media/                    # 运行时、我的工作流、图库、超分、导入与下载
+│   ├── ai/                       # API 对话、DSH 会话与语音转写
+│   ├── data/                     # 词库与社区纯文本索引
+│   └── web/                      # 前端页面、样式、脚本与 4 张骨架展示图
+├── assets/                       # 静态资源集中目录
+│   ├── data/danbooru_tags.csv    # 静态标签库
+│   └── workflows/                # CLI 双工作流及 artdesk/ 下的 14 份 API JSON
+├── docs/                         # 使用文档、安全与许可说明、100% OC 样图
+├── dsh-plugin/                   # 独立 Cleanroom DeepSeek Harness 本地回环插件
+├── .env.example
+└── requirements.txt              # 核心依赖（底部含可选美学评分依赖说明）
+```
 
 | 想调整的内容 | 优先阅读／修改 |
 |---|---|
-| 模型、采样组合、画风池、CFG、预算、季节和场景池 | [`anima_pipeline/config.py`](anima_pipeline/config.py) |
-| 自选菜单、一次运行的参数覆盖和恢复 | [`anima_pipeline/cli/custom_entry.py`](anima_pipeline/cli/custom_entry.py) |
-| 自动选角、联网工具循环、thinking 回填、会话串接 | [`anima_pipeline/cli/pipeline_character.py`](anima_pipeline/cli/pipeline_character.py) |
-| 来源查询、正文与可追溯事实 | [`anima_pipeline/prompting/prompt_refinement.py`](anima_pipeline/prompting/prompt_refinement.py)、[`anima_pipeline/research/web_search.py`](anima_pipeline/research/web_search.py) |
-| 人物预检、事实修正、有限换人 | [`anima_pipeline/characters/anima_character_card.py`](anima_pipeline/characters/anima_character_card.py) |
-| 版本／来源优先级、轻微外观分歧 | [`anima_pipeline/characters/anima_source_policy.py`](anima_pipeline/characters/anima_source_policy.py)、[`anima_pipeline/characters/anima_character_variants.py`](anima_pipeline/characters/anima_character_variants.py) |
-| 分阶段设计、条件审查、局部修正、编译、冻结 | [`anima_pipeline/prompting/anima_prompt_pipeline.py`](anima_pipeline/prompting/anima_prompt_pipeline.py) |
-| 术语保真、审查归因、可见性和字段契约 | [`anima_pipeline/characters/anima_fact_semantics.py`](anima_pipeline/characters/anima_fact_semantics.py)、[`anima_pipeline/prompting/anima_prompt_contracts.py`](anima_pipeline/prompting/anima_prompt_contracts.py) |
-| 动作／表情／镜头最终文字协调 | [`anima_pipeline/prompting/anima_visual_focus.py`](anima_pipeline/prompting/anima_visual_focus.py) |
-| 实际采样图、候选生成、评分与本地选图 | [`anima_pipeline/rendering/comfy_runner.py`](anima_pipeline/rendering/comfy_runner.py) |
-| 图片画廊 | [`anima_pipeline/rendering/anima_prompt_storage.py`](anima_pipeline/rendering/anima_prompt_storage.py) |
+| 模型、采样组合、画风池、CFG、预算与场景池 | [`anima_pipeline/config.py`](anima_pipeline/config.py) |
+| 画笺路由、3D 骨架、区域蒙版与二段细化降噪表 | [`artdesk/core/engine.py`](artdesk/core/engine.py)、[`artdesk/pose/skeleton.py`](artdesk/pose/skeleton.py)、[`artdesk/pose/regions.py`](artdesk/pose/regions.py)、[`artdesk/core/group_detail.py`](artdesk/core/group_detail.py) |
+| 双采协作规则、景别/属性校验与提示词编译 | [`anima_pipeline/prompting/scene_formats.py`](anima_pipeline/prompting/scene_formats.py)、[`anima_pipeline/prompting/anima_prompt_pipeline.py`](anima_pipeline/prompting/anima_prompt_pipeline.py) |
+| 自选菜单与自动选角入口 | [`anima_pipeline/cli/custom_entry.py`](anima_pipeline/cli/custom_entry.py)、[`anima_pipeline/cli/pipeline_character.py`](anima_pipeline/cli/pipeline_character.py) |
+| 人物事实核验、来源优先级与门控 | [`anima_pipeline/characters/anima_character_card.py`](anima_pipeline/characters/anima_character_card.py)、[`anima_pipeline/characters/anima_source_policy.py`](anima_pipeline/characters/anima_source_policy.py) |
+| 实际采样图、候选生成与本机美学排序 | [`anima_pipeline/rendering/comfy_runner.py`](anima_pipeline/rendering/comfy_runner.py) |
+| DSH 本地回环插件 | [`dsh-plugin/lib/index.js`](dsh-plugin/lib/index.js) |
 
-画风菜单统一使用“画风标签／画风组合”。内部保留 `ARTIST_*`、`artist_roll` 等历史配置和函数名以保持调用兼容，原始 `@...` 模型标签与负面标签 `artist name` 也按模型词法保留；改称呼不等于重写这些 token。
+---
 
-微调时尽量固定人物、主题、权重、采样器和 seed，一次只改一个设计职责；同时比较原本满意和不满意的图片。优先修事实依据、字段冲突和画面组织，避免仅凭最高美学分启用新策略。仓库仅附带明确选出的文档样图及脱敏提示词，不附带内部测试脚本、批量运行数据或账号资料。
+## 10. 安全、隐私与许可边界
 
-## 数据流与安全
-
-LLM 与联网是外部 API：人物／作品标签、研究文本、阶段输入会发给配置的模型服务，搜索词与目标 URL 会发给搜索／抓页服务。绘图和美学排序默认在本地执行；自动选角在部分主题下还沿用可选的参考图体型核对分支，该分支会把参考图发给配置的模型 API，且要求服务支持图像输入；它不构成可靠的人体或身份检测器。详见 [`SECURITY.md`](SECURITY.md)。
-
-公开内容包括经过整理的源代码、静态标签数据和文档样图；不包含个人机器路径、密钥、登录态、发布队列或批量运行历史。文档样图的工作流元数据已移除，随附 JSON 只保留提示词与绘图参数等公开示例字段。运行后新增的图片、网页引文、提示词和错误记录仍可能包含个人输入或本地绝对路径，已默认排除版本控制，分享前应自行检查。模型权重、标签数据与原始画风 token 的上游许可和使用条件请分别遵守。
+- **仅本地出图与回环监听**：公开版不包含任何平台发布代码、社交账号登录工具、排期或操作系统计划任务。控制台与 `dsh-plugin/` 均仅开放本机回环（`127.0.0.1` / `localhost`），请勿将无认证端口暴露至公网。
+- **凭据不落盘**：DeepSeek / 可选对话 API Key 仅读取环境变量或保存在浏览器页面内存，不写入设置文件或任务元数据；不提取浏览器 Cookie。
+- **净室与原创样图**：本仓库全部展示图片（`artdesk/web/pose-*.png`、`docs/samples/*`）均为 100% 原创角色生成图或脱敏界面截图，不含商业 IP 样本，已剥离工作流与 EXIF 元数据。运行后产生的 `output/` 默认被 `.gitignore` 忽略，分享前请自行核查内嵌元数据与本地路径。
+- 详细数据流与第三方模型许可边界请分别查阅 [`docs/SECURITY.md`](docs/SECURITY.md) 与 [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md)。

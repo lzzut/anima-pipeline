@@ -31,8 +31,10 @@ from anima_pipeline.config import (
     GATE_WEB_MAX_RESULTS,
 )
 
+from anima_pipeline.paths import DATA_DIR
+
 BASE_DIR = _cfg.BASE
-TAG_CSV = os.path.join(BASE_DIR, "data", "danbooru_tags.csv")
+TAG_CSV = str(DATA_DIR / "danbooru_tags.csv")
 CAT_CHARACTER = "4"
 CAT_COPYRIGHT = "3"
 

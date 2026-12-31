@@ -1,0 +1,257 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "moss_image_base_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3.5_9b_w4a8_gptq.safetensors",
+      "type": "moss_image",
+      "device": "default"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae_small.safetensors"
+    }
+  },
+  "4": {
+    "class_type": "CreateBoundingBoxes",
+    "inputs": {
+      "width": 768,
+      "height": 1024,
+      "editor_state": {
+        "__value__": [
+          {
+            "x": 48,
+            "y": 85,
+            "width": 672,
+            "height": 854,
+            "metadata": {
+              "type": "obj",
+              "palette": [],
+              "text": "",
+              "desc": "人物主区域"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "5": {
+    "class_type": "MOSSImageLayoutPrompt",
+    "inputs": {
+      "element": [
+        "4",
+        2
+      ],
+      "prompt": "日系动画插画中，画布768×1024像素，普通成年女性，以旅行主题的完整装扮在海景露台以站姿姿态出现，天气为晴朗，黄昏暖光形成清晰的光线与阴影，采用腰部以上景别与平视视角，人物带着微笑。人物位于画面中部的安全框内，面部与肩线周围留出空间，暗部面部补光柔和，受光面与背景层次分明，环境细节退在人物之后。",
+      "width": 768,
+      "height": 1024,
+      "character_boxes": "1"
+    }
+  },
+  "6": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": [
+        "5",
+        0
+      ],
+      "clip": [
+        "2",
+        0
+      ]
+    }
+  },
+  "7": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "低清，写实摄影，照片质感，构图错位，人物框重叠，多余肢体，错误手指，多余人物，重复人物，水印文字",
+      "clip": [
+        "2",
+        0
+      ]
+    }
+  },
+  "8": {
+    "class_type": "EmptyFlux2LatentImage",
+    "inputs": {
+      "width": 768,
+      "height": 1024,
+      "batch_size": 1
+    }
+  },
+  "9": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "positive": [
+        "6",
+        0
+      ],
+      "negative": [
+        "7",
+        0
+      ],
+      "latent_image": [
+        "8",
+        0
+      ],
+      "seed": 42,
+      "steps": 32,
+      "cfg": 2.8,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1.0
+    }
+  },
+  "10": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "9",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    }
+  },
+  "11": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "10",
+        0
+      ],
+      "filename_prefix": "ArtDesk/example/base"
+    }
+  },
+  "12": {
+    "class_type": "Anima38BV2Loader",
+    "inputs": {
+      "model_name": "Anima-Gem-3.8B-v1.safetensors"
+    }
+  },
+  "13": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen_3_06b_base.safetensors",
+      "type": "stable_diffusion",
+      "device": "default"
+    }
+  },
+  "14": {
+    "class_type": "AnimaQwen35Loader",
+    "inputs": {
+      "qwen35_model": "qwen35_4b.safetensors"
+    }
+  },
+  "15": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "qwen_image_vae.safetensors"
+    }
+  },
+  "16": {
+    "class_type": "Anima38BV2Prompt",
+    "inputs": {
+      "model": [
+        "12",
+        0
+      ],
+      "native_clip": [
+        "13",
+        0
+      ],
+      "qwen35_clip": [
+        "14",
+        0
+      ],
+      "prompt": "anime illustration, 1girl, travel, travel outfit, standing, smile, terrace, dusk light, clear, upper body, eye level\nDescription: In this travel-themed scene, an adult woman, wearing travel outfit, is standing upright with weight evenly on both feet at the a stone terrace stepping down toward the open sea while a clear and cloudless open sky and a a gentle smile lifting the corners of the mouth softens her face. Seen as upper body from eye level, the figure is set against a layered terrace with clean edges and soft shading. The lighting brings warm orange light slanting from a low angle, and clear highlights and shadows fall across her face and the terrace."
+    }
+  },
+  "17": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "lowres, worst quality, bad anatomy, bad hands, fused fingers, extra digits, smudged eye, blurry, extra people, duplicate person, watermark, text",
+      "clip": [
+        "13",
+        0
+      ]
+    }
+  },
+  "18": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": [
+        "10",
+        0
+      ],
+      "vae": [
+        "15",
+        0
+      ]
+    }
+  },
+  "19": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "12",
+        0
+      ],
+      "positive": [
+        "16",
+        0
+      ],
+      "negative": [
+        "17",
+        0
+      ],
+      "latent_image": [
+        "18",
+        0
+      ],
+      "seed": 43,
+      "steps": 30,
+      "cfg": 5.0,
+      "sampler_name": "res_multistep",
+      "scheduler": "beta",
+      "denoise": 0.38
+    }
+  },
+  "20": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "19",
+        0
+      ],
+      "vae": [
+        "15",
+        0
+      ]
+    }
+  },
+  "21": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "20",
+        0
+      ],
+      "filename_prefix": "ArtDesk/example/final"
+    }
+  }
+}

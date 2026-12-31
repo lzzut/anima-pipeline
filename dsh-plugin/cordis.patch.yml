@@ -1,0 +1,11 @@
+# dsh-plugin-artdesk — local loopback bridge for ArtDesk (画笺).
+#
+# Default port is 8766 (public portable ArtDesk edition).
+# Change `port: 8765` if connecting to a local checkout running on port 8765.
+- insert:
+    - id: artdesk-bridge
+      name: dsh-plugin-artdesk
+      config:
+        host: 127.0.0.1
+        port: 8766
+        timeoutMs: 8000

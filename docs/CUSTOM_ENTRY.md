@@ -1,16 +1,16 @@
 # 自选出图系统
 
-入口实现位于 [`anima_pipeline/cli/custom_entry.py`](../anima_pipeline/cli/custom_entry.py)，仓库根目录的 `custom_entry.py` 保留为兼容启动脚本。它使用与自动本地出图相同的 DeepSeek V4 Flash 1017 → Anima-2.9B 提示词链；由你指定人物、主题和绘图参数，程序负责查资料、预检、设计、审查、采样及本地选图。
+入口实现位于 [`anima_pipeline/cli/custom_entry.py`](../anima_pipeline/cli/custom_entry.py)，仓库统一由 `python -m anima_pipeline custom`（场景工作流 `studio`）启动。它使用与自动本地出图相同的 人物研究与写稿 → Anima-2.9B 提示词链；由你指定人物、主题和绘图参数，程序负责查资料、预检、设计、审查、采样及本地选图。
 
 ## 启动
 
 ```powershell
-python custom_entry.py --list
-python custom_entry.py --dry-run
-python custom_entry.py
+python -m anima_pipeline custom --list
+python -m anima_pipeline custom --dry-run
+python -m anima_pipeline custom
 ```
 
-以上命令在仓库根目录运行。也可使用统一包入口：`python -m anima_pipeline custom --list`、`python -m anima_pipeline custom --dry-run`、`python -m anima_pipeline custom`。从其他目录启动时，传入根目录兼容脚本的绝对路径；不要直接运行 `anima_pipeline/cli/` 内的脚本。`.env`、工作流、标签数据和默认 `output/` 仍定位到项目目录。
+以上命令在仓库根目录运行。场景工作流可运行 `python -m anima_pipeline studio --choose --dry-run`。请始终在仓库根目录以模块方式运行，不要直接运行 `anima_pipeline/cli/` 内的脚本。`.env`、工作流、标签数据和默认 `output/` 仍定位到项目目录。
 
 `--list` 只列工作流、采样器、画风组合及主题，不需要密钥或 ComfyUI。`--dry-run` 会走完菜单并打印选择，不调用 DeepSeek、不检查或启动 ComfyUI、不出图；它不能证明模型、节点、网络或评分器已经配置正确。
 
@@ -78,19 +78,19 @@ python custom_entry.py
 
 程序不会把候选自动发到任何平台。评分器只排序观感倾向，人物脸、四肢、复杂接触和背景仍需看图确认；评分器缺失时会返回 0 分并在同分中随机选择，不能当作正常美学选优。
 
-## 真实五选一示例
+## 同提示词多 Seed 与本机美学排序示例
 
-下面是一轮已完成的自选入口运行：春丽／运动主题／DeepSeek 背景设计／int8 权重／`api` 工作流／`euler + sgm_uniform`／50 步／CFG 3.7。五张使用同一份实际正负提示词、画风和采样设置，seed 从 `2026110901` 连续递增到 `2026110905`。
+下面是一组同提示词多 seed 抽卡与本机美学排序展示（100% 原创角色，图片仅供参考）：樱花海边铁道口场景、`moss_anima29` 1.5×（`1152×1536`）、画风标签 #2。四张保持完全相同的正负提示词与采样设置，seed 从 `930101` 连续递增到 `930104`。
 
-![自选入口同提示词五个 seed 的完整候选](samples/custom_five_seeds.jpg)
+![樱花海边铁道口同提示词 4 连 seed 抽卡与本机美学排序（图片仅供参考）](samples/multi_seed.jpg)
 
-`kawaimasa/kawai-aesthetic-scorer-convnextv2` 给出的分数依次为 2.301、1.949、**2.446**、2.346、2.026，程序选中了第三张。分数是等级概率的加权期望，不能读作画质百分比。候选的身体朝向与姿势仍会随 seed 改变，最高分也不能证明动作执行最准确。
+`kawaimasa/kawai-aesthetic-scorer-convnextv2` 给出的离线期望分依次为 `1.15`、**`1.80`**、`1.01`、`1.22`，程序以金色边框标出得分最高的第二张（Seed `930102`）。分数是等级概率的加权期望，不能读作画质百分比；同提示词下人物朝向、发丝与背景构图仍会随 seed 变化，最高分也不能替代人工检查五官与手部。
 
-本例来自公开代码隔离前的真实运行：复用了已有人物资料，再实际执行语义核对、画面设计、出图和评分；公开入口会重新研究人物。完整单图和说明见[样图说明](SAMPLES.md#自选入口同一提示词五个-seed)，可复核的实际提示词、seed 和绘图参数见 [`sample_prompts.json`](sample_prompts.json) 中的 `C01..C05`。示例 JSON 是文档数据，不是可直接传入程序的完整 ComfyUI 图。
+完整参数与脱敏提示词见 [样图说明](SAMPLES.md) 与 [`sample_prompts.json`](sample_prompts.json) 中的 `seed_930101..seed_930104`。示例 JSON 是文档数据，不是可直接传入程序的完整 ComfyUI 图。
 
 ## 与自动入口的区别
 
-自动入口 `python pipeline_character.py` 多了“模型选人物／主题、规范标签、人物范围门控”和有限换人。自选入口使用你给出的名字／标签／版本，跳过自动选角和其门控，但仍有相同的人物事实预检、来源与版本约束、设计、写作、审查及出图。
+自动入口 `python -m anima_pipeline auto` 多了“模型选人物／主题、规范标签、人物范围门控”和有限换人。自选入口使用你给出的名字／标签／版本，跳过自动选角和其门控，但仍有相同的人物事实预检、来源与版本约束、设计、写作、审查及出图。
 
 自动入口确认角色出道年不晚于 2021 时强制使用画风标签；其余人物按 50% 概率。自选菜单的明确选择优先，选“不加”就不加，指定组合就用该组合；“随机”沿用当前进程的画风策略，独立启动时通常是 50%。它不会为决定画风而额外联网查出道年。
 

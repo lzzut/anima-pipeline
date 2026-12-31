@@ -65,7 +65,7 @@ def save_json(path, data):
 
 
 def list_models():
-    print("\n多模型、双采或 LoRA：python custom_entry.py --studio --choose（XL 追加 --character 角色名）")
+    print("\n多模型、双采或 LoRA：python -m anima_pipeline studio --choose（XL 追加 --character 角色名）")
     print("\n可选模型：")
     for i, (key, name, desc) in enumerate(SYSTEM_MODELS, 1):
         info = cfg.WORKFLOW_MODEL_INFO.get(key, {})

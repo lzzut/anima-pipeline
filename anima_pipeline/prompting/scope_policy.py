@@ -15,6 +15,8 @@ from anima_pipeline.characters import character_gate as gate
 from .model_scope import ScopeRejected, choose_identity, identity_key
 from . import community_lora as community
 
+from . import identity_tuning
+
 CUTOFFS = {"base": (2025, 9, 30), "anima29": (2026, 7, 31),
            "nova_xl": (2024, 12, 31), "animagine_xl": (2025, 1, 7)}
 COOLDOWN_SECONDS = 7 * 86400
@@ -58,7 +60,15 @@ def _latest_debut(candidate):
     return max(result) if result else None
 
 
-def _verified_direct(path, name, series):
+class NativeScope(dict):
+    """Eligibility stays boolean for community admission. Weak stages still require LoRA."""
+
+    def __init__(self, eligible, weak_stages=()):
+        super().__init__(eligible)
+        self.weak_stages = frozenset(stage for stage in weak_stages if self.get(stage) is True)
+
+
+def _verified_direct(path, name, series, weak=None):
     if not path.is_file():
         return set()
     rows = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -66,9 +76,16 @@ def _verified_direct(path, name, series):
         raise ValueError("recognition.json 必须是逐角色验收列表")
     result = set()
     for row in rows:
-        if (identity_key(row["name"], row["series"]) == identity_key(name, series)
-                and row.get("evidence") and isinstance(row.get("direct"), list)):
+        if not row.get("evidence") or identity_key(row["name"], row["series"]) != identity_key(name, series):
+            continue
+        if isinstance(row.get("direct"), list):
             result.update(row["direct"])
+        if weak is not None and "weak" in row:
+            models = row["weak"]
+            if not isinstance(models, list) or not all(isinstance(model, str) and model in identity_tuning.CHARACTER_MODELS
+                                                       for model in models):
+                raise ValueError("recognition.json 的 weak 需要实际底模列表")
+            weak.update(models)
     return result
 
 
@@ -77,7 +94,8 @@ def native_map(candidate, stages, catalog):
     if not name or not series:
         raise ScopeRejected("缺少角色或作品标签")
     when = _latest_debut(candidate)
-    known = _verified_direct(catalog / "recognition.json", name, series)
+    weak = set()
+    known = _verified_direct(catalog / "recognition.json", name, series, weak)
     person = gate.danbooru_profile(name)
     title = gate.series_profile(series)
     minimum = cfg.CHAR_POP_OLD_MIN if when and when[0] <= cfg.CHAR_POP_OLD_YEAR else cfg.CHAR_POP_NEW_MIN
@@ -89,7 +107,43 @@ def native_map(candidate, stages, catalog):
             result[stage] = bool(when and when <= CUTOFFS[stage] and (popular or stage in known))
         else:
             result[stage] = stage in known
-    return result
+    if popular and person["posts"] < 2 * minimum:
+        weak.update(stage for stage in stages if stage in CUTOFFS and stage not in known)
+    return NativeScope(result, weak)
+
+
+def tune_selection(selection, direct, catalog=None):
+    weak = getattr(direct, "weak_stages", ())
+    tuned = identity_tuning.tune(selection, direct, catalog or catalog_path(), weak_stages=weak)
+    if weak:
+        tuned = {**tuned, "weak_stages": sorted(weak)}
+    return {**tuned, "native_scope": dict(direct)}
+
+
+def tune_manual(selection, catalog, series=None, *, character=None):
+    actor = selection.get("character_lora") or next(iter(selection.get("actors", {}).values()), None)
+    if not actor:
+        if character and series:
+            stages = tuple("anima29" if stage == "flow" else stage for stage in selection["stages"])
+            scope = native_map({"name_en": character, "series_en": series}, stages, catalog)
+            if getattr(scope, "weak_stages", ()):
+                raise ValueError("角色识别不稳定，请用 --character-lora 指定兼容人物 LoRA：" + "、".join(sorted(scope.weak_stages)))
+        return selection
+    stages = tuple("anima29" if stage == "flow" else stage for stage in selection["stages"])
+    title = actor.get("series") or series
+    direct = dict.fromkeys(stages, False)
+    weak = set()
+    if title:
+        names = dict.fromkeys([actor["name"], *actor.get("aliases", [])])
+        for alias in names:
+            evidence = native_map({"name_en": alias, "series_en": title}, stages, catalog)
+            weak.update(getattr(evidence, "weak_stages", ()))
+            for stage, known in evidence.items():
+                direct[stage] |= known
+    covered = {model for model in stages if model in actor["models"]}
+    if weak - covered:
+        raise ValueError("当前人物 LoRA 未覆盖弱识别底模：" + "、".join(sorted(weak - covered)))
+    return tune_selection(selection, NativeScope(direct, weak), catalog)
 
 
 class ScopePending(ScopeRejected):
@@ -105,7 +159,7 @@ def choose(candidate, stages, entries, seed, catalog=None):
     pending = community.resolve(entries, actual, name, series, direct, records, counts, seed)
     try:
         selected = choose_identity(stages=actual, name=name, series=series, direct=direct,
-                                   entries=entries, seed=seed, community_counts=counts)
+                                   entries=entries, seed=seed, community_counts=counts, weak_stages=getattr(direct, "weak_stages", ()))
     except ScopeRejected as error:
         if pending:
             raise ScopePending("社区尚未核实，不写入人物冷却") from error

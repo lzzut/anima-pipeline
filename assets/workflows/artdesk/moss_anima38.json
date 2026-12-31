@@ -1,0 +1,226 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "moss_image_sft_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3.5_9b_w4a8_gptq.safetensors",
+      "type": "moss_image",
+      "device": "default"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae_small.safetensors"
+    }
+  },
+  "4": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "日系动画画面中，普通成年女性，旅行主题的完整装扮配上海景露台场景，站姿姿态与腰部以上景别、平视视角相互协调，天气为晴朗，黄昏暖光形成清晰的光线与阴影，落在人物和环境中，神态为微笑。人物位于画面中部，重心稳定，受光面明亮，暗部以柔和补光保留层次，发丝与衣物纹理清晰。",
+      "clip": [
+        "2",
+        0
+      ]
+    }
+  },
+  "5": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "低清，画面模糊，画质粗糙，写实摄影，照片质感，比例失调，人物畸形，手部畸形，手指错误，多余肢体，五官崩坏，多余人物，重复人物，水印与文字",
+      "clip": [
+        "2",
+        0
+      ]
+    }
+  },
+  "6": {
+    "class_type": "EmptyFlux2LatentImage",
+    "inputs": {
+      "width": 768,
+      "height": 1024,
+      "batch_size": 1
+    }
+  },
+  "7": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "positive": [
+        "4",
+        0
+      ],
+      "negative": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "6",
+        0
+      ],
+      "seed": 42,
+      "steps": 32,
+      "cfg": 2.8,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1.0
+    }
+  },
+  "8": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "7",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    }
+  },
+  "9": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "8",
+        0
+      ],
+      "filename_prefix": "ArtDesk/example/base"
+    }
+  },
+  "10": {
+    "class_type": "Anima38BV2Loader",
+    "inputs": {
+      "model_name": "Anima-3.8B-v1.1.safetensors"
+    }
+  },
+  "11": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen_3_06b_base.safetensors",
+      "type": "stable_diffusion",
+      "device": "default"
+    }
+  },
+  "12": {
+    "class_type": "AnimaQwen35Loader",
+    "inputs": {
+      "qwen35_model": "qwen35_4b.safetensors"
+    }
+  },
+  "13": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "qwen_image_vae.safetensors"
+    }
+  },
+  "14": {
+    "class_type": "Anima38BV2Prompt",
+    "inputs": {
+      "model": [
+        "10",
+        0
+      ],
+      "native_clip": [
+        "11",
+        0
+      ],
+      "qwen35_clip": [
+        "12",
+        0
+      ],
+      "prompt": "anime illustration, 1girl, travel, travel outfit, standing, smile, terrace, dusk light, clear, upper body, eye level\nIn this travel-themed scene, an adult woman, wearing travel outfit, is standing upright with weight evenly on both feet at the a stone terrace stepping down toward the open sea while a clear and cloudless open sky and a a gentle smile lifting the corners of the mouth softens her face. The terrace recedes behind her in clear layers, keeping foreground edges soft and never hiding her face. Framed as upper body from eye level, the scene preserves outfit structure, delicate hair strands, and crisp highlights. The lighting brings warm orange light slanting from a low angle, and clear highlights and shadows fall across her face and the terrace."
+    }
+  },
+  "15": {
+    "class_type": "Anima38BV2Prompt",
+    "inputs": {
+      "model": [
+        "10",
+        0
+      ],
+      "native_clip": [
+        "11",
+        0
+      ],
+      "qwen35_clip": [
+        "12",
+        0
+      ],
+      "prompt": "lowres, worst quality, low quality, bad anatomy, bad proportions, malformed hands, fused fingers, extra fingers, extra limbs, smudged eye, asymmetrical eyes, blurry, extra people, duplicate person, watermark, cropped, text, artist name"
+    }
+  },
+  "16": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": [
+        "8",
+        0
+      ],
+      "vae": [
+        "13",
+        0
+      ]
+    }
+  },
+  "17": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "10",
+        0
+      ],
+      "positive": [
+        "14",
+        0
+      ],
+      "negative": [
+        "15",
+        0
+      ],
+      "latent_image": [
+        "16",
+        0
+      ],
+      "seed": 43,
+      "steps": 40,
+      "cfg": 5.5,
+      "sampler_name": "res_multistep",
+      "scheduler": "beta",
+      "denoise": 0.38
+    }
+  },
+  "18": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "17",
+        0
+      ],
+      "vae": [
+        "13",
+        0
+      ]
+    }
+  },
+  "19": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "18",
+        0
+      ],
+      "filename_prefix": "ArtDesk/example/final"
+    }
+  }
+}

@@ -3,5 +3,6 @@
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = PROJECT_ROOT / "data"
-WORKFLOW_DIR = PROJECT_ROOT / "workflows"
+ASSETS_DIR = PROJECT_ROOT / "assets"
+DATA_DIR = ASSETS_DIR / "data"
+WORKFLOW_DIR = ASSETS_DIR / "workflows"

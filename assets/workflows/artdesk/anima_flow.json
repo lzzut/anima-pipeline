@@ -1,0 +1,95 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "Anima-2.9B-preview-v1_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen_3_06b_base.safetensors",
+      "type": "stable_diffusion",
+      "device": "default"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "qwen_image_vae.safetensors"
+    }
+  },
+  "4": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "anime illustration, 1girl, travel, travel outfit, standing, smile, terrace, dusk light, clear, upper body, eye level\nIn this travel-themed scene, an adult woman, wearing travel outfit, is standing upright with weight evenly on both feet at the a stone terrace stepping down toward the open sea while a clear and cloudless open sky. The fabric folds follow the pose, and a a gentle smile lifting the corners of the mouth stays readable on her face. The lighting brings warm orange light slanting from a low angle, and clear highlights and shadows fall across her face and the terrace.",
+      "clip": [
+        "2",
+        0
+      ]
+    }
+  },
+  "5": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "lowres, worst quality, low quality, bad anatomy, bad proportions, malformed hands, fused fingers, extra fingers, extra limbs, smudged eye, asymmetrical eyes, blurry, extra people, duplicate person, watermark, jpeg artifacts, artist name",
+      "clip": [
+        "2",
+        0
+      ]
+    }
+  },
+  "6": {
+    "class_type": "EmptyLatentImage",
+    "inputs": {
+      "width": 768,
+      "height": 1024,
+      "batch_size": 1
+    }
+  },
+  "7": {
+    "class_type": "AnimaFlowCorrectiveSampler",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "positive": [
+        "4",
+        0
+      ],
+      "negative": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "6",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ],
+      "seed": 42,
+      "steps": 50,
+      "cfg": 5.0,
+      "cfg_mode": "const",
+      "flow_solver": "flow_euler",
+      "flow_schedule": "flow_diffusers_linear_shift",
+      "flow_shift": 3.0,
+      "denoise": 1.0,
+      "add_noise": true
+    }
+  },
+  "8": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "7",
+        1
+      ],
+      "filename_prefix": "ArtDesk/example/final"
+    }
+  }
+}

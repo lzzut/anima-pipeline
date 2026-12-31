@@ -28,15 +28,6 @@ def _route(key, stages, title, *aliases, **options):
 REGISTRY = (
     _route("api", "anima29", "Anima 2.9B · 原生 KSampler", "anima29"),
     _route("anima_flow", "flow", "Anima 2.9B · Flow", "flow"),
-    _route("anima_base", "base", "Anima Base 1.0", "base"),
-    _route("anima38", "anima38", "Anima 3.8B v1.1", "anima_38"),
-    _route("gem", "gem", "Anima-Gem 3.8B", "anima38_gem", "A"),
-    _route("krea", "krea", "Krea 2 Anime Turbo", "krea_anime_turbo"),
-    _route("krea_turbo", "turbo", "Krea 2 Turbo"),
-    _route("krea_raw", "raw", "Krea 2 Anime Raw"),
-    _route("moss", "moss", "MOSS SFT", "moss_sft"),
-    _route("moss_base", "layout", "MOSS Base · 布局", "moss_base_layout", mode="complex"),
-    _route("moss_anime_turbo", "moss_turbo", "MOSS Anime Turbo"),
     _route("nova_xl", "nova_xl", "Nova Anime XL · 人物 LoRA"),
     _route("animagine_xl", "animagine_xl", "Animagine XL 4.0 Opt · 人物 LoRA"),
     _route("moss-krea", "moss krea", "MOSS SFT → Krea 2 Anime Turbo", "moss_krea"),
@@ -49,9 +40,6 @@ REGISTRY = (
     _route("moss_anima38", "moss anima38", "MOSS SFT → Anima 3.8B v1.1", "moss-anima38"),
     _route("moss_anima_base", "moss base", "MOSS SFT → Anima Base", "moss-anima-base"),
     _route("moss_base_layout_gem", "layout gem", "MOSS Base Layout → Gem", "F", mode="complex"),
-    _route("krea_style_lora", "turbo", "Krea 2 Turbo · 专用画风", "B", style_only=True),
-    _route("moss_style_lora", "moss", "MOSS SFT · 专用画风", "E", style_only=True),
-    _route("anima_camera", "base", "Anima Base · RS 相机", "G", mode="camera"),
 )
 ROUTES = {profile.id: profile for profile in REGISTRY}
 NAMES = {name.lower(): profile for profile in REGISTRY for name in (profile.id, *profile.aliases)}

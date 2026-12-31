@@ -112,7 +112,7 @@ def catalogs(directory=None):
             if not isinstance(entry, dict) or entry.get("kind") != category[:-1]:
                 raise ValueError(f"{path.name} 与所在 LoRA 分类不符")
             common = {"kind", "file", "name", "trigger", "weight", "clip_weight"}
-            fields = {"models", "aliases", "series", "verified_models", "sha256"} if category == "characters" else {"stage", "position", "direction"}
+            fields = {"models", "aliases", "series", "verified_models", "sha256", "gender"} if category == "characters" else {"stage", "position", "direction"}
             if set(entry) - common - fields:
                 raise ValueError(f"{path.name} 含分类之外的字段，请分开登记人物与画风")
             entry["file"] = _file(entry)
@@ -130,6 +130,8 @@ def catalogs(directory=None):
             if not isinstance(trigger, str) or any(term in trigger for term in ("<", ">", "\n", ".safetensors")):
                 raise ValueError("触发词非法：" + path.name)
             if category == "characters":
+                if entry.get("gender", "female") not in ("male", "female"):
+                    raise ValueError("人物性别无效：" + path.name)
                 allowed = entry.get("models")
                 if not isinstance(allowed, list) or not allowed or not all(isinstance(model, str) for model in allowed) or not set(allowed) <= CHARACTER_MODELS:
                     raise ValueError("人物必须明确登记兼容底模：" + path.name)

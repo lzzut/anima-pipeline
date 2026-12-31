@@ -77,6 +77,7 @@ def build_sdxl_graph(route, positive, negative, seed, width=896, height=1152,
                       lora_name=style_lora, strength_model=float(style_weight),
                       strength_clip=style_clip)
         model, clip = [style, 0], [style, 1]
+    clip = [_node(graph, "CLIPSetLastLayer", clip=clip, stop_at_clip_layer=-2), 0]
     positive_node = _node(graph, "CLIPTextEncode", clip=clip, text=positive)
     negative_node = _node(graph, "CLIPTextEncode", clip=clip, text=negative)
     latent = _node(graph, "EmptyLatentImage", width=width, height=height, batch_size=1)

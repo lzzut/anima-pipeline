@@ -1,16 +1,16 @@
 # 提示词链、代码入口与微调边界
 
-本文描述当前默认基线：DeepSeek V4 Flash 1017（请求名 `deepseek-flash`）+ Anima-2.9B-preview-v1，单人物、`stable` 提示词通道，两条本地 ComfyUI 采样工作流。改变模型、节点或设计开关后，应重新验证实际提示词与图片，不能沿用原配置的效果推断。
+本文描述当前默认基线：配置的写稿模型（默认请求名 `deepseek-flash`）+ Anima-2.9B-preview-v1，单人物、`stable` 提示词通道，两条本地 ComfyUI 采样工作流。改变模型、节点或设计开关后，应重新验证实际提示词与图片，不能沿用原配置的效果推断。
 
 画面效果的实图与字段对应见 [`SAMPLES.md`](SAMPLES.md)：时段／天气、动作／镜头、换装／光照及同提示词换 seed 均有真实图示。实际正负提示词与绘图参数保存在 [`sample_prompts.json`](sample_prompts.json)，仅作为文档数据，不参与运行。实图只能佐证可见结果；事实引文支持、修正上限和预算恢复须查看代码及本次运行记录。
 
 ## 包目录与导入
 
-实现位于 `anima_pipeline/` 包：`cli/` 负责入口与流程串接，`characters/` 负责人物事实及选材，`prompting/` 负责设计、写作和审查，`research/` 负责联网与标签数据，`rendering/` 负责 ComfyUI、评分和画廊。配置在 [`anima_pipeline/config.py`](../anima_pipeline/config.py)，两条模板在 [`workflows/`](../workflows/)。各模块保留原函数和设计职责，以完整包名导入，包括函数内部的延迟导入。
+实现位于 `anima_pipeline/` 包：`cli/` 负责入口与流程串接，`characters/` 负责人物事实及选材，`prompting/` 负责设计、写作和审查，`research/` 负责联网与标签数据，`rendering/` 负责 ComfyUI、评分和画廊。配置在 [`anima_pipeline/config.py`](../anima_pipeline/config.py)，两条模板在 [`assets/workflows/`](../assets/workflows/)。各模块保留原函数和设计职责，以完整包名导入，包括函数内部的延迟导入。
 
-根目录 `custom_entry.py`、`pipeline_character.py` 仅转交包内实现，继续支持原 CLI 命令。统一入口为 `python -m anima_pipeline custom` 和 `python -m anima_pipeline auto`；代码调用使用 `from anima_pipeline.cli.custom_entry import generate` 或 `from anima_pipeline.cli.pipeline_character import run_auto`，配置使用 `from anima_pipeline import config`。不要将各子目录单独加入 `sys.path`，否则可能加载两份配置，导致临时参数覆盖和恢复不一致。
+统一 CLI 入口为 `python -m anima_pipeline custom`、`studio`、`auto` 和 `artdesk`；代码调用使用 `from anima_pipeline.cli.custom_entry import generate` 或 `from anima_pipeline.cli.pipeline_character import run_auto`，配置使用 `from anima_pipeline import config`。不要将各子目录单独加入 `sys.path`，否则可能加载两份配置，导致临时参数覆盖和恢复不一致。
 
-[`anima_pipeline/paths.py`](../anima_pipeline/paths.py) 从自身位置确定项目根；`.env`、静态标签库、工作流模板、默认输出和 ComfyUI 启动日志均以该根目录定位。包内源码目录不存放运行数据。从其他工作目录启动时，传入根目录兼容脚本的绝对路径即可。
+[`anima_pipeline/paths.py`](../anima_pipeline/paths.py) 从自身位置确定项目根；`.env`、静态标签库、工作流模板、默认输出和 ComfyUI 启动日志均以该根目录定位。包内源码目录不存放运行数据。请从仓库根目录以模块方式启动。
 
 后文表格中省略前缀的模块名，均指上述子包中的同名文件；完整源码链接见 [README 微调入口](../README.md#输出与微调入口)。
 
@@ -94,7 +94,7 @@
 | 性格与动作 | `ANIMA_PERSONA_TRAITS`、`persona_traits`、`daily_action` | 只用有据长期特征；一时表情不当作人格。 |
 | 场景多样性 | `THEME_SCENE_VARIANTS`、`SCENE_CONTENT_SOURCE`、时段／天气池 | fixed/mixed/deepseek 是场景来源，不是绘图工作流。 |
 | 画风与 CFG | `ANIMA_ARTIST_*`、`ARTIST_*`、`anima_artist_combos` | 内部名称历史保留；菜单叫画风。副标签实际权重会封顶 0.65。 |
-| 实际构图比例 | `workflows/workflow_*.json` 的 latent 节点 | 修改图像尺寸后验证主体比例、衣服可见范围和背景，而非强行补回画面外的部位。 |
+| 实际构图比例 | `assets/workflows/workflow_*.json` 的 latent 节点 | 修改图像尺寸后验证主体比例、衣服可见范围和背景，而非强行补回画面外的部位。 |
 | 修正预算 | `ANIMA_*_MAX_OUTPUT_TOKENS`、`Session.request` | 初始预算须低于恢复预算，恢复上限不大于 64k；别把每个阶段单独恢复改成无限循环。 |
 | 同提示词选 seed | `ANIMA_SAME_PROMPT_SEEDS`、`generate_images` | 默认 True；切为多稿模式后重新验证候选间依赖，不要直接拿原有成功率比较。 |
 

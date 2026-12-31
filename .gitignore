@@ -9,6 +9,8 @@
 user_settings.json
 /scene_loras/
 /tests/
+/dsh-plugin/test/
+/dsh-plugin/MARKETPLACE_SUBMIT.md
 # Generated images, evidence and machine-specific runtime state
 output/
 logs/
@@ -28,6 +30,17 @@ venv/
 models/
 *.safetensors
 *.ckpt
+*.gguf
+*.onnx
+*.sft
+*.bin
+*.part
+*.safetensors.index.json
+*.sqlite*
+*.db
+*.p12
+*.pfx
+*.zip
 *.pt
 *.pth
 .idea/
