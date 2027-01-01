@@ -10,9 +10,9 @@ import tempfile
 import threading
 
 from . import assistant
-from ..core import engine
+from ..core import customizations
 
-MODES = ("auto", "draw", "search")
+MODES = ("auto", "draw", "search", "customize")
 _SECRET_RE = re.compile(r"(?:sk-|hf_)[A-Za-z0-9_-]{14,}")
 
 
@@ -67,6 +67,12 @@ class Conversation:
                         + "可使用客户端内置联网搜索查证后直接回答；请输出一个 JSON 对象 "
                         '{"v":1,"intent":"search","message":"你的完整回答"}。'
                     )
+                elif mode == "customize":
+                    instruction = (
+                        "当前为【画笺工作台拓展定制模式】，只输出一个符合画笺 v:1, intent:\"customize\" 规范的 JSON 对象。"
+                        + base_guard
+                        + "不得执行命令或读写磁盘文件，只通过 extensions / remove_extensions / rollback 描述界面与 SDK 逻辑。"
+                    )
                 elif mode == "draw":
                     web_rule = (
                         "需要查证人物或场景设定时允许使用客户端内置联网搜索，查完后只输出最终 JSON。"
@@ -83,8 +89,9 @@ class Conversation:
                     )
                     instruction = (
                         "当前为【智能分流模式】。先判断用户真实意图："
-                        '(1) 若用户只是搜索、查资料、问答或闲聊，未要求出图、写画稿、调骨架或调节点，只返回 {"v":1,"intent":"search","message":"完整回答"}；'
-                        '(2) 若用户要求生成图片、改图、写画稿、摆骨架或调节点，按画笺指令格式返回含 "intent":"draw" 的合法 JSON 对象。'
+                        '(1) 若用户只是搜索、查资料、问答或闲聊，未要求出图、写画稿、调骨架、调节点或新增/修改工作台功能，只返回 {"v":1,"intent":"search","message":"完整回答"}；'
+                        '(2) 若用户要求生成图片、改图、写画稿、摆骨架或调节点，按画笺指令格式返回含 "intent":"draw" 的合法 JSON 对象；'
+                        '(3) 若用户要求为工作台新增、修改、移除或回滚自定义功能模块/面板/小工具，按画笺拓展格式返回含 "intent":"customize" 的单个合法 JSON 对象。'
                         "只输出一个 JSON 对象。" + base_guard + web_rule
                     )
                 challenge = None
@@ -106,7 +113,7 @@ class Conversation:
             if _SECRET_RE.search(text):
                 raise ValueError("回复中包含疑似密钥内容，已拦截。")
             try:
-                reply = engine.parse_reply(text)
+                reply = customizations.parse_ai_reply(text)
             except (TypeError,ValueError):
                 if mode == "search" and not challenge and text.strip():
                     return {"reply": {"v": 1, "intent": "search", "message": text.strip()[:12000]}}

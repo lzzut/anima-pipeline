@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import httpx
 
-from . import catalog, graph_convert, runtime
+from . import catalog, graph_convert, img2img, runtime
 from ..pose import skeleton
 
 MAX_BYTES=5_000_000
@@ -233,9 +233,13 @@ def image_slots(graph):
 SIZE_NODES=("RSMultiCharacterSampler",)
 
 
+def _sort_key(item):
+    return (0, int(item), item) if item.isdigit() else (1, 0, item)
+
+
 def size_targets(graph):
     found=[]
-    for key in sorted(graph,key=lambda item:(0,int(item),item) if item.isdigit() else (1,0,item)):
+    for key in sorted(graph,key=_sort_key):
         node=graph[key]
         kind=node.get("class_type","")
         is_empty=kind.startswith("Empty") and kind.endswith("LatentImage")
@@ -254,7 +258,79 @@ def size_targets(graph):
                     wv,hv=wn.get("inputs",{}).get("value"),hn.get("inputs",{}).get("value")
                     if type(wv) is int and type(hv) is int and 64<=wv<=4096 and 64<=hv<=4096:
                         found.append({"kind":"primitive","node":key,"w_node":w_id,"h_node":h_id,"size":[wv,hv]})
+    if found:
+        return found
+    encode_sources=set()
+    for node in graph.values():
+        if node.get("class_type") in ("VAEEncode","VAEEncodeTiled"):
+            px=(node.get("inputs") or {}).get("pixels")
+            if isinstance(px,list) and px:
+                encode_sources.add(str(px[0]))
+    for key in sorted(encode_sources,key=_sort_key):
+        node=graph.get(key)
+        if not node or node.get("class_type")!="ImageScale":
+            continue
+        inputs=node.get("inputs") or {}
+        width,height=inputs.get("width"),inputs.get("height")
+        if type(width) is int and type(height) is int and 64<=width<=4096 and 64<=height<=4096:
+            found.append({"kind":"direct","node":key,"w_field":"width","h_field":"height","size":[width,height]})
+            continue
+        if isinstance(width,list) and isinstance(height,list) and width and height:
+            w_id,h_id=str(width[0]),str(height[0])
+            if w_id!=h_id and w_id in graph and h_id in graph:
+                wn,hn=graph[w_id],graph[h_id]
+                if wn.get("class_type")=="PrimitiveInt" and hn.get("class_type")=="PrimitiveInt":
+                    wv,hv=wn.get("inputs",{}).get("value"),hn.get("inputs",{}).get("value")
+                    if type(wv) is int and type(hv) is int and 64<=wv<=4096 and 64<=hv<=4096:
+                        found.append({"kind":"primitive","node":key,"w_node":w_id,"h_node":h_id,"size":[wv,hv]})
     return found
+
+
+def denoise_targets(graph):
+    found=[]
+    for key in sorted(graph,key=_sort_key):
+        node=graph[key]
+        kind=node.get("class_type","")
+        if kind not in ("KSampler","AnimaFlowCorrectiveSampler"):
+            continue
+        inputs=node.get("inputs") or {}
+        value=inputs.get("denoise")
+        if isinstance(value,bool) or type(value) not in (int,float) or not math.isfinite(float(value)):
+            continue
+        is_img2img=False
+        latent_ref=inputs.get("latent_image")
+        if isinstance(latent_ref,list) and latent_ref:
+            upstream=graph.get(str(latent_ref[0]))
+            if upstream and upstream.get("class_type") in ("VAEEncode","VAEEncodeTiled"):
+                is_img2img=True
+        found.append({"id":f"{key}.denoise","node":key,"type":kind,"value":round(float(value),2),"img2img":is_img2img})
+    return sorted(found,key=lambda row:(not row["img2img"],_sort_key(row["node"])))
+
+
+def default_img_slot(graph,slots):
+    encode_inputs=set()
+    for node in graph.values():
+        if node.get("class_type") in ("VAEEncode","VAEEncodeTiled"):
+            px=(node.get("inputs") or {}).get("pixels")
+            if isinstance(px,list) and px:
+                encode_inputs.add(str(px[0]))
+    direct_load=set()
+    for source_id in encode_inputs:
+        node=graph.get(source_id)
+        if not node:
+            continue
+        if node.get("class_type")=="LoadImage":
+            direct_load.add(source_id)
+        elif node.get("class_type")=="ImageScale":
+            img_ref=(node.get("inputs") or {}).get("image")
+            if isinstance(img_ref,list) and img_ref:
+                src=str(img_ref[0])
+                if graph.get(src,{}).get("class_type")=="LoadImage":
+                    direct_load.add(src)
+    for slot in slots:
+        if slot["id"] in direct_load:
+            return slot["id"]
+    return ""
 
 
 def canvas_reason(graph,targets):
@@ -278,12 +354,14 @@ def canvas_size(graph):
     return targets[0]["size"][:] if targets else None
 
 
-def compile_flow(document,info,data):
+def compile_flow(document,info,data,*,jobs_dir=None):
     graph=graph_convert.convert(document,info)
     final=validate_graph(graph,info)
     blocks=fields(graph)
     slots=image_slots(graph)
     targets=size_targets(graph)
+    d_targets=denoise_targets(graph)
+    default_img=default_img_slot(graph,slots)
     size=targets[0]["size"][:] if targets else None
     reason=canvas_reason(graph,targets)
     if data.get("canvas_size") is not None:
@@ -336,8 +414,28 @@ def compile_flow(document,info,data):
         key,field=row["id"].split(".",1)
         graph[key]["inputs"][field]=value
         row["value"]=value
+    denoise_override=None
+    if data.get("denoise") is not None:
+        val=data["denoise"]
+        if isinstance(val,bool):
+            raise ValueError("重绘幅度需在 0.05 至 1.00 之间")
+        try:
+            num=float(val)
+        except (TypeError,ValueError):
+            raise ValueError("重绘幅度需在 0.05 至 1.00 之间") from None
+        if not math.isfinite(num) or not 0.05<=num<=1.0:
+            raise ValueError("重绘幅度需在 0.05 至 1.00 之间")
+        if not d_targets:
+            raise ValueError("当前工作流没有可调节重绘幅度的采样器节点")
+        denoise_override=round(num,2)
+        target_id=d_targets[0]["node"]
+        graph[target_id]["inputs"]["denoise"]=denoise_override
+        d_targets[0]["value"]=denoise_override
     pose_control=None
     pose_slot=data.get("pose_slot") or ""
+    img_slot=data.get("img_slot") or ""
+    if pose_slot and img_slot and pose_slot==img_slot:
+        raise ValueError("图生图底图与 3D 骨架不能绑定同一个 LoadImage 节点")
     if pose_slot:
         if not isinstance(pose_slot,str) or pose_slot not in {slot["id"] for slot in slots}:
             raise ValueError("所选图片节点不存在或不是 LoadImage，请重新选择工作流")
@@ -358,9 +456,23 @@ def compile_flow(document,info,data):
         graph[pose_slot]["inputs"]["image"]=name
         pose_control={"image":name,"points":projected["points"],"preset":projected["preset"],
                       "slot":pose_slot,"adapter":"personal_slot","size":[width,height]}
+    img2img_control=None
+    extra_files={}
+    if img_slot:
+        if not isinstance(img_slot,str) or img_slot not in {slot["id"] for slot in slots}:
+            raise ValueError("所选底图节点不存在或不是 LoadImage，请重新选择工作流")
+        init_name,init_bytes,init_size=img2img.prepare_image(data.get("img2img"),jobs_dir)
+        graph[img_slot]["inputs"]["image"]=init_name
+        img2img_control={"image":init_name,"slot":img_slot,"input_size":list(init_size)}
+        if denoise_override is not None:
+            img2img_control["denoise"]=denoise_override
+        extra_files[init_name]=init_bytes
     issues=catalog.check_graph(graph,info)
     if pose_control:
         expected=f"节点未识别：LoadImage.image · {pose_control['image']}"
+        issues=[message for message in issues if message!=expected]
+    if img2img_control:
+        expected=f"节点未识别：LoadImage.image · {img2img_control['image']}"
         issues=[message for message in issues if message!=expected]
     if issues and data.get("submit"):
         raise ValueError("；".join(issues[:3]))
@@ -369,31 +481,235 @@ def compile_flow(document,info,data):
     return {"graph":graph,"blocks":blocks,"final":final,"issues":issues,
             "seeds":[{"id":f"{nid}.{field}","value":graph[nid]["inputs"][field]} for nid,field,_ in seeds],
             "seed":chosen_seed,"models":list(dict.fromkeys(models)),"nodes":len(graph),
-            "image_slots":slots,"canvas_size":size,"canvas_reason":reason,"pose_control":pose_control}
+            "image_slots":slots,"canvas_size":size,"canvas_reason":reason,"pose_control":pose_control,
+            "denoise_targets":d_targets,"default_img_slot":default_img,
+            "img2img_control":img2img_control,"_files":extra_files}
 
 
-def request(action,data,url,root):
+def _guess_asset_kind(node_type, filename):
+    mapped=catalog.NODE_TO_KIND.get(node_type)
+    if mapped:
+        return mapped
+    low=filename.lower()
+    if "vae" in low:
+        return "vae"
+    if any(tok in low for tok in ("qwen","t5xxl","umt5","clip_l","clip_g","text_encoder")):
+        return "text_encoders"
+    if "controlnet" in low or "openpose" in low:
+        return "controlnet"
+    if "lllite" in low or "model_patch" in low:
+        return "model_patches"
+    if any(tok in low for tok in ("esrgan","animesharp","upscale","ultrasharp")):
+        return "upscale_models"
+    if "lora" in low:
+        return "loras"
+    if "clip_vision" in low or "sigclip" in low:
+        return "clip_vision"
+    return "diffusion_models"
+
+
+def diagnose_document(document, info=None, disk_files=None):
+    """Non-aborting static scan for BOTH ComfyUI UI canvas JSON and API prompt JSON."""
+    info_dict=info if isinstance(info,dict) else None
+    disk_pairs=set()
+    disk_lora_names=set()
+    if disk_files:
+        for row in disk_files:
+            k=row.get("kind","")
+            fn=catalog.logical(row.get("file","")).split("/")[-1].lower()
+            if k and fn:
+                disk_pairs.add((k,fn))
+                if k=="loras":
+                    disk_lora_names.add(fn)
+    missing=[]
+    seen=set()
+    models=[]
+    blocks=[]
+    node_count=0
+    if isinstance(document,dict) and isinstance(document.get("nodes"),list):
+        skip_types={"Reroute","PrimitiveNode","Note","MarkdownNote"}
+        for raw_node in document["nodes"]:
+            if not isinstance(raw_node,dict):
+                continue
+            mode=raw_node.get("mode",0)
+            if mode not in (0,None):
+                continue
+            node_type=raw_node.get("type","")
+            if not isinstance(node_type,str) or not node_type or node_type in skip_types:
+                continue
+            node_count+=1
+            node_id=str(raw_node.get("id",""))
+            if node_type.startswith("workflow>") or "subgraph" in node_type.lower():
+                continue
+            node_missing=False
+            if info_dict is not None and node_type not in info_dict:
+                node_missing=True
+                key_id=("node","custom_nodes",node_type.lower())
+                if key_id not in seen:
+                    seen.add(key_id)
+                    missing.append({
+                        "item_type":"node","search_kind":"custom_nodes",
+                        "node_type":node_type,"field":"","exact_name":node_type,
+                        "query":node_type,"repo":catalog.KNOWN_NODE_REPOS.get(node_type,""),
+                        "label":f"缺少节点：{node_type}",
+                    })
+            widgets=raw_node.get("widgets_values")
+            if isinstance(widgets,list):
+                if node_type in ("CLIPTextEncode","CLIPTextEncodeSDXL","CLIPTextEncodeFlux","PrimitiveStringMultiline") and widgets and isinstance(widgets[0],str):
+                    blocks.append({"id":f"{node_id}.text","type":node_type,"value":widgets[0],"role":"文本"})
+                for val in widgets:
+                    if not isinstance(val,str):
+                        continue
+                    norm_val=catalog.logical(val)
+                    basename=norm_val.split("/")[-1]
+                    if not re.search(r"\.(?:safetensors|gguf|ckpt|pt|pth|bin)$",basename,re.I):
+                        continue
+                    if basename=="CHARACTER_LORA.safetensors":
+                        continue
+                    if basename not in models:
+                        models.append(basename)
+                    asset_kind=_guess_asset_kind(node_type,basename)
+                    is_miss=False
+                    if info_dict is not None and not node_missing:
+                        spec=(info_dict.get(node_type) or {}).get("input",{})
+                        all_fields={**(spec.get("required") or {}),**(spec.get("optional") or {})}
+                        matched_opt=False
+                        any_combo=False
+                        for fspec in all_fields.values():
+                            choices=catalog.options(fspec)
+                            if choices is None:
+                                continue
+                            any_combo=True
+                            if val in choices or any(catalog.logical(c).split("/")[-1].lower()==basename.lower() for c in choices):
+                                matched_opt=True
+                                break
+                        if any_combo and not matched_opt:
+                            is_miss=True
+                        elif not any_combo and disk_files is not None:
+                            is_miss=(asset_kind,basename.lower()) not in disk_pairs and not (asset_kind=="loras" and basename.lower() in disk_lora_names)
+                    elif disk_files is not None:
+                        is_miss=(asset_kind,basename.lower()) not in disk_pairs and not (asset_kind=="loras" and basename.lower() in disk_lora_names)
+                    if is_miss:
+                        key_id=("model",asset_kind,basename.lower())
+                        if key_id not in seen:
+                            seen.add(key_id)
+                            ref=catalog.reference(basename)
+                            missing.append({
+                                "item_type":"model","search_kind":asset_kind,
+                                "node_type":node_type,"field":"",
+                                "exact_name":basename,"query":basename,
+                                "repo":ref.get("path",""),"site":ref.get("site",""),
+                                "label":f"缺少权重：{basename}（{asset_kind}）",
+                            })
+    else:
+        raw_graph=document.get("prompt",document) if isinstance(document,dict) else {}
+        if isinstance(raw_graph,dict):
+            api_graph={str(k):v for k,v in raw_graph.items() if isinstance(v,dict) and isinstance(v.get("class_type"),str)}
+            node_count=len(api_graph)
+            missing=catalog.structured_missing(api_graph,info_dict,disk_files)
+            models=list(dict.fromkeys(
+                val for node in api_graph.values() for k,val in (node.get("inputs") or {}).items()
+                if k in MODEL_FIELDS and isinstance(val,str)
+            ))
+            try:
+                blocks=fields(api_graph)
+            except (KeyError,TypeError,AttributeError):
+                blocks=[]
+    issues=[item["label"] for item in missing]
+    return {
+        "blocks":blocks,"final":"","issues":issues,"missing_items":missing,
+        "seeds":[],"seed":None,"models":models,"nodes":node_count,
+        "image_slots":[],"canvas_size":None,
+        "canvas_reason":"请先连接 ComfyUI 并补齐缺失节点后，再调整完整画幅与槽位",
+        "denoise_targets":[],"default_img_slot":"",
+    }
+
+
+_BUILTIN_FLOW_SOURCES={
+    "artdesk_anima29b_img2img":{"repo":"circlestone-labs/Anima","page_url":"https://huggingface.co/circlestone-labs/Anima","mirror_page_url":"https://hf-mirror.com/circlestone-labs/Anima"},
+    "anima29_img2img":{"repo":"circlestone-labs/Anima","page_url":"https://huggingface.co/circlestone-labs/Anima","mirror_page_url":"https://hf-mirror.com/circlestone-labs/Anima"},
+    "artdesk_animaflow_img2img":{"repo":"KeithZ117/Comfyui-anima-sampler","page_url":"https://github.com/KeithZ117/Comfyui-anima-sampler","mirror_page_url":""},
+    "anima_flow_img2img":{"repo":"KeithZ117/Comfyui-anima-sampler","page_url":"https://github.com/KeithZ117/Comfyui-anima-sampler","mirror_page_url":""},
+    "artdesk_animaginexl_img2img":{"repo":"cagliostrolab/animagine-xl-4.0","page_url":"https://huggingface.co/cagliostrolab/animagine-xl-4.0","mirror_page_url":"https://hf-mirror.com/cagliostrolab/animagine-xl-4.0"},
+    "animagine_xl_img2img":{"repo":"cagliostrolab/animagine-xl-4.0","page_url":"https://huggingface.co/cagliostrolab/animagine-xl-4.0","mirror_page_url":"https://hf-mirror.com/cagliostrolab/animagine-xl-4.0"},
+}
+
+
+def lookup_source(flow_id, flow_label="", sources_meta_path=None):
+    if sources_meta_path:
+        meta_file=Path(sources_meta_path)
+        if meta_file.is_file():
+            try:
+                loaded=json.loads(meta_file.read_text(encoding="utf-8"))
+                if isinstance(loaded,dict) and isinstance(loaded.get(flow_id),dict):
+                    entry=loaded[flow_id]
+                    if entry.get("page_url"):
+                        return {"repo":str(entry.get("repo") or ""),"page_url":str(entry["page_url"]),"mirror_page_url":str(entry.get("mirror_page_url") or "")}
+            except (OSError,ValueError):
+                pass
+    stem=Path(str(flow_label or "")).stem.lower()
+    stem=re.sub(r"-[0-9a-f]{10}$","",stem)
+    if stem in _BUILTIN_FLOW_SOURCES:
+        return dict(_BUILTIN_FLOW_SOURCES[stem])
+    return None
+
+
+def request(action,data,url,root,jobs_dir=None,directory="",sources_meta=None):
     if action=="import_flow":
         return store_flow(root,data.get("name"),data.get("content"))
-    with httpx.Client(base_url=runtime.local_url(url),trust_env=False,timeout=20) as client:
+    disk_files=None
+    if action=="inspect_flow" and directory:
+        try:
+            _,disk_files,_=catalog.scan(directory)
+        except (OSError,ValueError):
+            disk_files=None
+    timeout=6 if action=="inspect_flow" else 20
+    with httpx.Client(base_url=runtime.local_url(url),trust_env=False,timeout=timeout) as client:
         if action=="list_flows":
             choices,problem=listing(client,root)
             return {"choices":[{"id":key,"label":label} for key,label in sorted(
                 choices.items(),key=lambda entry:entry[1].casefold())],"problem":problem,"templates":TEMPLATES}
+        choices_now,_=listing(client,root)
+        flow_label=choices_now.get(data.get("id"),"")
+        source_credit=lookup_source(data.get("id"),flow_label,sources_meta) if action=="inspect_flow" else None
         raw=raw_content(client,root,data.get("id"))
         fingerprint_now=fingerprint(raw)
         if action!="inspect_flow" and fingerprint_now!=data.get("revision"):
             raise ValueError("源工作流已更新，请重新加载以免错改节点。")
-        reply=client.get("/object_info")
-        reply.raise_for_status()
-        item=compile_flow(decode(raw),reply.json(),dict(data,submit=action=="run_flow"))
+        doc=decode(raw)
+        try:
+            reply=client.get("/object_info")
+            reply.raise_for_status()
+            live_info=reply.json()
+        except (httpx.HTTPError,ValueError):
+            if action=="inspect_flow":
+                diag=diagnose_document(doc,None,disk_files)
+                if not diag["issues"]:
+                    diag["issues"]=["未连接 ComfyUI，暂无法核验节点完整性；仍可查看部分文本与本地权重。"]
+                return {**diag,"partial":True,"comfy_offline":True,"source_credit":source_credit,"revision":fingerprint_now}
+            raise
+        try:
+            item=compile_flow(doc,live_info,dict(data,submit=action=="run_flow"),jobs_dir=jobs_dir)
+        except ValueError as err:
+            if action=="inspect_flow" and ("缺少节点" in str(err) or "规格信息" in str(err)):
+                diag=diagnose_document(doc,live_info,disk_files)
+                if not diag["issues"]:
+                    diag["issues"]=[str(err)]
+                return {**diag,"partial":True,"comfy_offline":False,"source_credit":source_credit,"revision":fingerprint_now}
+            raise
     graph=item.pop("graph")
+    extra_files=item.pop("_files",None) or {}
     if action=="inspect_flow":
         item.pop("pose_control",None)
-        return {**item,"revision":fingerprint_now}
+        item.pop("img2img_control",None)
+        missing_items=catalog.structured_missing(graph,live_info,disk_files)
+        return {**item,"missing_items":missing_items,"partial":False,"comfy_offline":False,"source_credit":source_credit,"revision":fingerprint_now}
     if action=="export_flow":
+        bundle_files=dict(extra_files)
         if item.get("pose_control"):
-            bundle=skeleton.package({"graph":graph,"recipe":{"skeleton":item["pose_control"],"size":item["pose_control"]["size"]}})
+            bundle_files.update(skeleton.controls(item["pose_control"],*item["pose_control"]["size"]))
+        if bundle_files:
+            bundle=img2img.package_bundle(graph,bundle_files)
             return {"graph":graph,"pose_bundle":bundle}
         return {"graph":graph}
     recipe={"writer":"manual","route":"user-workflow","revision":fingerprint_now,
@@ -403,7 +719,14 @@ def request(action,data,url,root):
     if item.get("pose_control"):
         recipe["skeleton"]=item["pose_control"]
         recipe["size"]=item["pose_control"]["size"]
+    if item.get("img2img_control"):
+        recipe["img2img"]=item["img2img_control"]
+    elif item["denoise_targets"] and data.get("denoise") is not None:
+        recipe["denoise"]=item["denoise_targets"][0]["value"]
     if item.get("canvas_size") and "size" not in recipe:
         recipe["size"]=item["canvas_size"]
-    return {"graph":graph,"draft":{},"prompts":{block["id"]:block["value"] for block in item["blocks"]},
+    packet={"graph":graph,"draft":{},"prompts":{block["id"]:block["value"] for block in item["blocks"]},
             "recipe":recipe}
+    if extra_files:
+        packet["_files"]=extra_files
+    return packet

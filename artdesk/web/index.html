@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>画笺 · ArtDesk</title><link rel="stylesheet" href="/style.css"><script src="/wordbank.js" defer></script><script src="/skeleton.js" defer></script><script src="/album.js" defer></script><script src="/model_drop.js" defer></script><script src="/dictation.js" defer></script><script src="/director.js" defer></script><script src="/studio_tools.js" defer></script><script src="/app.js" defer></script>
+<title>画笺 · ArtDesk</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/api/customizations.css" id="extStylesheet"><script src="/wordbank.js" defer></script><script src="/skeleton.js" defer></script><script src="/album.js" defer></script><script src="/model_drop.js" defer></script><script src="/dictation.js" defer></script><script src="/director.js" defer></script><script src="/studio_tools.js" defer></script><script src="/extensions.js" defer></script><script src="/net_search.js" defer></script><script src="/app.js" defer></script>
 <link rel="icon" href="data:,"></head>
 <body>
 <header><div class="head">
   <div class="brand"><svg viewBox="0 0 40 40" width="41" height="41" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#15594e"/><circle cx="27" cy="12" r="4.1" fill="#ffbd83"/><path fill="#f8faf2" d="M6 28 18 9l3.7 6.2L13.3 28zm10 0 9-12 9 12z"/></svg><strong>画笺</strong><span>ArtDesk</span></div>
-  <nav><button data-view="studio" class="active" data-i="brush">工作台</button><button data-view="album" data-i="image">图库</button><button data-view="library" data-i="shelf">模型库</button><button data-view="downloads" data-i="down">下载中心</button><button data-view="monitor" data-i="pulse">运行诊断</button></nav>
+  <nav><button data-view="studio" class="active" data-i="brush">工作台</button><button data-view="album" data-i="image">图库</button><button data-view="library" data-i="shelf">模型库</button><button data-view="downloads" data-i="down">网络检索</button><button data-view="monitor" data-i="pulse">运行诊断</button></nav>
   <div class="actions"><button id="directorOpen">AI 助手</button><button class="state" id="connect" title="查看运行诊断"><i></i><span>正在连接</span></button><button class="iconbutton" id="prefs" data-i="gear" aria-label="配置向导与连接设置" title="配置向导与连接设置"></button></div>
 </div></header>
 <main>
@@ -14,14 +14,39 @@
   <div class="studioBar">
    <div class="sourceTabs" aria-label="工作流来源"><button id="mySource" aria-pressed="true">我的工作流</button><button id="builtSource" aria-pressed="false">画笺工作流</button></div>
    <button id="noModel" type="button"><span>尚未配置可调用 AI</span><strong id="setupAI">去配置 →</strong></button>
-   <div class="quickTools"><button id="poseOpen" data-i="sliders">3D 骨架</button><button id="scaleOpen" data-i="frame">图片超分</button></div>
+   <div class="quickTools"><button id="img2imgOpen" data-i="image" aria-pressed="false">图生图</button><button id="poseOpen" data-i="sliders">3D 骨架</button><button id="scaleOpen" data-i="frame">图片超分</button><button id="extManagerOpen" data-i="layers" aria-pressed="false">拓展<span id="extCountBadge" class="extCount" hidden>0</span></button></div>
   </div>
+  <section id="studioDiagPanel" class="studioDiagPanel" aria-label="工作流缺失检测与 ComfyUI 报错" hidden>
+   <div id="diagMissingWrap" class="diagBlock" hidden>
+    <div class="row wrap diagHead">
+     <strong>检测到当前工作流存在缺失节点或权重</strong>
+     <div class="actions wrap">
+      <label class="diagAutoCheck"><input type="checkbox" id="autoTriggerSearchToggle" checked> 检出缺失自动打开网络检索</label>
+      <button type="button" id="diagSearchAllBtn" class="primary miniBtn">去网络检索补齐 →</button>
+      <button type="button" id="diagMissingDismissBtn" class="light miniBtn">收起</button>
+     </div>
+    </div>
+    <div id="diagMissingList" class="diagList"></div>
+   </div>
+   <div id="diagErrorsWrap" class="diagBlock err" hidden>
+    <div class="row wrap diagHead">
+     <strong>ComfyUI 报错实时回传（无需切换黑框）</strong>
+     <div class="actions wrap">
+      <button type="button" id="diagRefreshBtn" class="plain miniBtn">同步状态</button>
+      <button type="button" id="diagDismissBtn" class="light miniBtn">收起</button>
+     </div>
+    </div>
+    <div id="diagErrorsList" class="diagErrList"></div>
+   </div>
+  </section>
   <div class="workspace">
    <section id="customEditor" class="panel">
     <div class="row"><h2>本机工作流</h2><div class="actions"><button class="link" id="reloadFlows">刷新列表</button><button class="plain" id="addFlow">导入 JSON</button></div></div>
     <input type="file" accept=".json,application/json" id="workflowFile" hidden>
     <p id="flowCount" class="hint" role="status">正在读取 ComfyUI 已保存的工作流…</p>
     <select id="flowPick" aria-label="选择本机工作流"><option value="">请选择工作流</option></select>
+    <p id="flowSourceCredit" class="hint flowSourceCredit" hidden></p>
+    <div class="wfFinderRow"><button type="button" id="openWorkflowFinder" class="link">有模型但不会搭工作流？查找开源工作流 / 让 AI 搭建 →</button></div>
     <div class="flowReason"><strong>自己填写提示词</strong><p>底模和节点各有写法，画笺的模板未必适配。默认不套用模板，原有提示词可以直接修改。</p></div>
     <div class="row customTitle"><h3>提示词</h3><button id="addTemplate" class="link">＋ 我的模板</button></div>
     <div class="line20"><select id="customTemplate" aria-label="使用提示词模板"><option value="">不使用模板</option></select><button id="editTemplate" class="link" hidden>编辑</button></div>
@@ -48,6 +73,27 @@
       <div class="ratioMeta"><strong id="flowRatioText">1:1 · 1024 × 1024</strong><span id="flowRatioOrient">沿用原工作流</span></div>
      </div>
      <p id="flowSizeWarn" class="notice bad" hidden></p>
+    </div>
+    <div id="flowImgRow" class="flowImgRow" hidden>
+     <div class="row customTitle"><h3>图生图 / 底图槽位（LoadImage）</h3><div class="actions"><button type="button" id="flowImgResult" class="link">当前成图</button><button type="button" id="flowImgPick" class="link">选择图片</button><button type="button" id="flowImgClear" class="link" hidden>清除</button></div></div>
+     <input type="file" id="flowImgFile" accept="image/png,image/jpeg,image/webp" hidden>
+     <select id="flowImgSlot" aria-label="绑定底图到 LoadImage 节点"><option value="">不替换底图（沿用原文件）</option></select>
+     <div id="flowImgCard" class="img2imgCard compact" hidden>
+      <div class="img2imgHead">
+       <img id="flowImgThumb" class="img2imgThumb" alt="图生图底图缩略图">
+       <div class="grow img2imgInfo"><strong id="flowImgName"></strong><span id="flowImgMeta" class="hint"></span></div>
+       <div class="actions wrap"><button type="button" id="flowImgMatchRatio" class="plain miniBtn" hidden>按底图比例</button></div>
+      </div>
+     </div>
+     <p id="flowImgHint" class="hint" hidden></p>
+    </div>
+    <div id="flowDenoiseRow" class="flowDenoiseRow" hidden>
+     <div class="row customTitle"><h3>重绘幅度（Denoise）</h3><span id="flowDenoiseOrig" class="hint"></span></div>
+     <select id="flowDenoiseMode" aria-label="重绘幅度模式"><option value="keep">沿用原工作流重绘幅度</option><option value="override">手动调节重绘幅度</option></select>
+     <div id="flowDenoiseWrap" class="img2imgControls" hidden>
+      <div class="denoiseRow"><input type="range" id="flowDenoise" min="0.05" max="1.00" step="0.01" value="0.58" aria-label="本机工作流重绘幅度"><output id="flowDenoiseVal">0.58</output></div>
+      <div class="denoisePresets" role="group" aria-label="重绘幅度快捷档位"><button type="button" class="plain miniBtn" data-flow-denoise="0.35">轻度 0.35</button><button type="button" class="plain miniBtn" data-flow-denoise="0.58">均衡 0.58</button><button type="button" class="plain miniBtn" data-flow-denoise="0.78">大幅 0.78</button></div>
+     </div>
     </div>
     <div id="flowPoseRow" class="flowPoseRow" hidden>
      <div class="row customTitle"><h3>3D 骨架槽位（LoadImage）</h3><button type="button" id="flowPoseOpen" class="link" data-i="sliders">打开 3D 骨架</button></div>
@@ -98,7 +144,41 @@
 <label id="pasteField" hidden>分段 JSON<textarea id="reply" rows="5" placeholder="在此粘贴或编辑 JSON"></textarea></label>
 
    </div>
+   <div id="extPromptHost" class="extSlotHost" hidden></div>
    <div class="setup">
+    <div id="builtImgPanel" class="img2imgPanel">
+     <div class="img2imgBar">
+      <div class="img2imgBarLead"><strong>图生图底图</strong><span id="builtImgState" class="badge gray">未启用（文生图）</span></div>
+      <div class="actions wrap">
+       <button type="button" id="builtImgResult" class="link">当前成图</button>
+       <button type="button" id="builtImgPick" class="plain miniBtn">选择图片</button>
+       <button type="button" id="builtImgToggle" class="link" aria-expanded="false">展开</button>
+      </div>
+     </div>
+     <input type="file" id="builtImgFile" accept="image/png,image/jpeg,image/webp" hidden>
+     <div id="builtImgCard" class="img2imgCard" hidden>
+      <div id="builtImgPreviewRow" class="img2imgHead" hidden>
+       <img id="builtImgThumb" class="img2imgThumb" alt="图生图底图预览">
+       <div class="grow img2imgInfo"><strong id="builtImgName"></strong><span id="builtImgMeta" class="hint"></span></div>
+       <div class="actions wrap">
+        <button type="button" id="builtImgMatchRatio" class="plain miniBtn">按底图比例</button>
+        <button type="button" id="builtImgClear" class="light miniBtn">清除</button>
+       </div>
+      </div>
+      <div class="img2imgControls">
+       <label class="denoiseField">重绘幅度（越小越贴近原图）
+        <div class="denoiseRow"><input type="range" id="img2imgDenoise" min="0.10" max="0.98" step="0.01" value="0.58"><output id="img2imgDenoiseVal">0.58</output></div>
+       </label>
+       <div class="denoisePresets" role="group" aria-label="快捷重绘幅度">
+        <button type="button" class="plain miniBtn" data-i2i-denoise="0.35">轻度微调 0.35</button>
+        <button type="button" class="plain miniBtn" data-i2i-denoise="0.58">均衡重绘 0.58</button>
+        <button type="button" class="plain miniBtn" data-i2i-denoise="0.78">大幅重绘 0.78</button>
+       </div>
+       <label>比例适配<select id="img2imgCrop"><option value="center">居中裁切（不变形 · 推荐）</option><option value="disabled">拉伸适配目标画幅</option></select></label>
+      </div>
+      <p id="builtImgHint" class="hint">支持 PNG、JPEG、WebP（20 MB 内，单边 ≤ 4096），本机自动剥离 EXIF 后传入 ComfyUI。</p>
+     </div>
+    </div>
     <div class="technical">
      <label>工作流<select id="route"></select></label>
      <label>画幅<select id="size"></select></label>
@@ -126,9 +206,11 @@
      <label>人物 LoRA<select id="character"></select></label><label>画风 LoRA<select id="style"></select></label><div class="lookField"><span class="fieldLabel">画风标签</span><select id="look" hidden></select><div class="lookPicker" id="lookPicker"><button type="button" id="lookTrigger" class="lookTrigger" aria-haspopup="listbox" aria-expanded="false"><span id="lookLabel">不添加</span><span class="lookCaret" aria-hidden="true">▾</span></button><div id="lookMenu" class="lookMenu" role="listbox" aria-label="选择画风技法词" hidden><div class="lookMenuHint">按住 Shift 滑过技法词，可查看对应画风组合</div><div id="lookOptions" class="lookOptions"></div></div></div></div><label>LoRA迁移<select id="remapLora"><option value="">不启用</option></select></label><label id="remapSourceBox" hidden>原始层数<select id="remapSource"><option value="28">Anima Base · 28</option><option value="40">Anima 2.9B · 40</option></select></label><label id="remapSaveBox" hidden><input id="remapSave" type="checkbox">保存迁移后文件</label>
     </div>
     <div class="row mini"><button class="link" id="routeList">工作流详情</button><span id="routeDesc"></span><button class="link" id="inventoryLink">管理 LoRA</button></div>
+    <div id="routeSources" class="hint routeSources" hidden></div>
     <div id="lookHint" class="hint"></div>
    </div>
    <div class="actionzone">
+    <div id="extShelfHost" class="extSlotHost" hidden></div>
     <section id="aiTools" hidden aria-label="我的快捷工具"></section>
     <div id="precheck" class="notice" aria-live="polite">正在核对运行环境…</div>
     <div class="finish"><button id="preview" disabled class="plain" data-i="file">检查提示词</button><button id="export" disabled class="plain" data-i="down">导出 JSON</button><button id="make" class="primary" data-i="spark" disabled>生成图片</button></div>
@@ -230,8 +312,9 @@
     <rect width="480" height="640" filter="url(#noise)" opacity=".12"/>
     </svg><img id="result" alt="本次出图" hidden><span id="illustration">画幅示意</span></div></div>
     <div class="caption"><div id="caption">生成后在这里查看图片</div><div class="row tools"><button class="light" data-i="image" id="history">最近出图</button><a id="saveImage" hidden download="ArtDesk.png" class="plain">保存图片</a></div></div>
-    <div id="afterArt"><button class="plain" id="rerollArt" hidden data-i="dice">换种子再出一张</button><button class="link" id="reviseArt" hidden>对图片感到不满意？点击调用 AI 进行修改</button><span id="modelReady" hidden></span></div>
-    <div id="job" class="job" hidden role="status"></div></section></div></section>
+    <div id="afterArt"><button class="plain" id="rerollArt" hidden data-i="dice">换种子再出一张</button><button class="plain" id="useAsImg2Img" hidden data-i="image">以此图图生图</button><button class="link" id="reviseArt" hidden>对图片感到不满意？点击调用 AI 进行修改</button><span id="modelReady" hidden></span></div>
+    <div id="job" class="job" hidden role="status"></div>
+    <div id="extCanvasHost" class="extSlotHost" hidden></div></section></div></section>
 <section id="album" class="view" hidden>
  <div class="titlebar"><div><div class="eyebrow">LOCAL GALLERY</div><h1>图库 <span id="photoCount"></span></h1></div>
  <div class="actions"><button id="photoBatch" class="plain" type="button" aria-pressed="false">批量管理</button><button id="photoRefresh" class="plain" data-i="refresh">刷新图库</button></div></div>
@@ -274,13 +357,89 @@
 </section>
 <div class="panel"><div class="row wrap"><div id="libraryTabs" class="tabs"></div><input type="search" id="query" placeholder="查找名称、文件名或底模" aria-label="搜索模型"></div>
 <p class="hint" id="folder"></p><div id="fileList"></div></div></section>
-<section id="downloads" class="view" hidden><div class="titlebar"><div><div class="eyebrow">RESOURCES</div><h1>下载中心</h1></div><button class="plain" id="net" data-i="pulse">检测原站与镜像</button></div>
-<div class="panel"><div class="row wrap"><h2>下载来源</h2><span class="hint">默认优先国内入口。手动开启系统代理后重新检测，原站可达则优先使用原站。</span></div>
-<div class="pair" id="sites"></div><p class="hint">部分站点需要代理。请在官网完成登录、申请权限或同意条款。浏览器登录只供官网使用，控制台不会读取你的浏览器账号。</p></div>
-<div class="panel topgap"><h2>下载 LoRA 到本机</h2><div class="dgrid"><label>站点<select id="site"><option value="hf">Hugging Face</option><option value="civitai">Civitai</option></select></label><label>保存分类<select id="role"><option value="character">人物</option><option value="style">画风</option></select></label><label>原站文件链接或 C 站版本号<input id="target" autocomplete="off" spellcheck="false"></label></div>
-<div class="row wrap"><label class="grow">只读访问令牌（受限文件可选）<input type="password" autocomplete="off" id="access" disabled placeholder="先检测原站，仅用于本次下载"></label><button class="primary" id="getLora" data-i="down">下载 LoRA</button></div><p class="hint" id="accessHint"></p><div id="transfer" hidden class="notice"></div></div>
-<div class="panel topgap"><div class="row wrap"><h2>模型与配套文件</h2><select class="small" id="filterRoute" aria-label="按工作流筛选资源"></select></div>
-<p class="hint">请按文件名从作者页面下载，放入对应目录。模型、编码器、VAE、LoRA 和插件均不随代码分发。安装后刷新 ComfyUI 再重新扫描。</p>
+<section id="downloads" class="view" hidden><div class="titlebar"><div><div class="eyebrow">SEARCH &amp; RESOURCES</div><h1>网络检索与下载中心</h1></div><button class="plain" id="net" data-i="pulse">检测原站与镜像</button></div>
+<div id="missingQueueBar" class="panel missingQueueBar" hidden>
+ <div class="row wrap"><strong id="missingQueueTitle">当前工作流待补齐清单</strong><div class="actions wrap"><label class="diagAutoCheck"><input type="checkbox" id="queueAutoTriggerToggle" checked> 检出缺失自动跳转</label><button type="button" id="missingBackStudio" class="plain miniBtn">← 返回工作台复检</button><button type="button" id="missingQueueClose" class="light miniBtn">关闭清单</button></div></div>
+ <div id="missingQueueItems" class="queueChips"></div>
+</div>
+<div class="panel">
+ <div class="row wrap"><h2>连接源（镜像与官网）</h2>
+  <label class="sourcePrefLabel">检索与下载源<select id="netSourcePref" aria-label="选择下载来源策略">
+   <option value="auto">自动优选（原站受阻自动走镜像）</option>
+   <option value="mirror">优先镜像（hf-mirror / civitai.red）</option>
+   <option value="origin">仅连官网（需代理或填令牌）</option>
+  </select></label>
+ </div>
+ <div class="sitesGrid" id="sites"></div>
+ <p class="hint">登录、申请权限或同意条款请回官网完成；访问令牌绝不发给镜像站，控制台不读取浏览器账号。仅直接下载安全的 SafeTensors / GGUF 文件。</p>
+</div>
+<div class="panel topgap netSearchCard">
+ <div class="row wrap"><h2>检索权重、节点与开源工作流</h2><span class="hint">第 1 步选类型 → 第 2 步输文件名/关键词并选模糊或精确搜索</span></div>
+ <div class="searchFormGrid">
+  <label>① 下载 / 检索类型<select id="searchKind">
+   <option value="loras">LoRA 权重（characters / styles）</option>
+   <option value="text_encoders">文本编码器（text_encoders）</option>
+   <option value="diffusion_models">扩散模型（diffusion_models）</option>
+   <option value="checkpoints">整合大模型（checkpoints）</option>
+   <option value="vae">VAE</option>
+   <option value="controlnet">ControlNet</option>
+   <option value="model_patches">模型补丁（model_patches）</option>
+   <option value="upscale_models">超分模型（upscale_models）</option>
+   <option value="clip_vision">视觉编码器（clip_vision）</option>
+   <option value="custom_nodes">缺失节点插件（custom_nodes）</option>
+   <option value="workflows">开源工作流（workflows）</option>
+  </select></label>
+  <label id="searchLoraRoleWrap">LoRA 分类<select id="searchLoraRole"><option value="character">人物 LoRA</option><option value="style">画风 LoRA</option></select></label>
+  <label class="searchGrow">② 文件名 / 角色 / 模型关键词<input id="searchQuery" autocomplete="off" spellcheck="false" placeholder="输入人物名、千问/qwen 或完整文件名"></label>
+  <label class="searchFilterBox"><span id="searchFilterLabel">适配底模 / 版本号</span><input id="searchFilter" list="baseModelHints" autocomplete="off" spellcheck="false" placeholder="例如 Illustrious / 3_06b"></label>
+ </div>
+ <datalist id="baseModelHints">
+  <option value="Anima 2.9B"></option><option value="Anima Base"></option><option value="Anima 3.8B"></option>
+  <option value="Illustrious"></option><option value="Animagine XL 4.0"></option><option value="NoobAI"></option>
+  <option value="SDXL 1.0"></option><option value="Pony"></option><option value="Flux.1 D"></option><option value="SD 1.5"></option>
+ </datalist>
+ <div class="row wrap searchActionBar">
+  <div class="searchModeToggle" role="group" aria-label="匹配模式">
+   <button type="button" id="searchModeFuzzy" class="plain miniBtn" aria-pressed="true">模糊搜索</button>
+   <button type="button" id="searchModeExact" class="plain miniBtn" aria-pressed="false">精确搜索</button>
+  </div>
+  <button type="button" id="searchSubmit" class="primary">开始检索</button>
+ </div>
+ <p id="searchStatus" class="hint" role="status">选择类型并输入关键词即可联网检索镜像或原站，同时匹配画笺核验清单。</p>
+ <div id="searchRefineBanner" class="refineBanner" hidden>
+  <p id="searchRefineText"></p>
+  <div id="searchQuickFilters" class="refineChips"></div>
+ </div>
+ <div id="searchTransfer" class="notice" hidden role="status"></div>
+ <div id="searchResults" class="searchResults"></div>
+</div>
+<details id="wfAiBuilderPanel" class="panel topgap wfAiPanel" hidden open>
+ <summary><strong>有模型但找不到合适工作流？让 AI 辅助搭建基础工作流</strong></summary>
+ <div id="wfAiDisclaimer" class="notice bad wfDisclaimer" role="alert"></div>
+ <div class="wfAiGrid">
+  <label>目标模型文件名<input id="wfModelInput" list="localModelHints" placeholder="例如 my_model.safetensors（可下拉选择本机已有底模）" autocomplete="off" spellcheck="false"></label>
+  <label>加载方式<select id="wfModelKind"><option value="diffusion_models">扩散模型（UNETLoader）</option><option value="checkpoints">整合大模型（CheckpointLoaderSimple）</option></select></label>
+ </div>
+ <datalist id="localModelHints"></datalist>
+ <div class="row wrap wfAiBtns">
+  <button type="button" id="wfAiGenBtn" class="primary" hidden>让已连接 AI 搭建基础工作流并导入</button>
+  <button type="button" id="wfAiCfgBtn" class="plain">去配置可调用 AI（Harness / API）</button>
+  <button type="button" id="wfCopyWebPrompt" class="plain">复制提示词去网页 AI 搭建</button>
+  <a href="https://chat.deepseek.com/" target="_blank" rel="noopener noreferrer" class="plain miniBtn">DeepSeek 网页 ↗</a>
+  <a href="https://www.qianwen.com/" target="_blank" rel="noopener noreferrer" class="plain miniBtn">千问网页 ↗</a>
+ </div>
+ <div id="wfAiGenStatus" class="notice" hidden role="status"></div>
+ <label class="topgapSm">发给网页 AI 的一句话提示词（已自动填入目标模型与本机已有编码器/VAE 文件名，不含绝对路径）<textarea id="wfWebPromptText" rows="4" readonly></textarea></label>
+ <label class="topgapSm">粘贴网页 AI 返回的工作流 JSON 直接导入「我的工作流」<textarea id="wfPasteJson" rows="4" placeholder="在此粘贴 AI 生成的 ComfyUI API JSON 对象…"></textarea></label>
+ <div class="row wrap wfAiBtns"><span class="hint">导入前仍会执行严格 JSON 与白名单节点校验；导入后自动跳转工作台检查缺失项。</span><button type="button" id="wfImportPasteBtn" class="primary miniBtn">校验并导入我的工作流</button></div>
+</details>
+<details id="manualDlPanel" class="panel topgap manualDlPanel">
+ <summary><strong>手动链接 / 访问令牌下载（支持全部模型类型与受限仓库）</strong></summary>
+ <div class="dgrid topgapSm"><label>站点<select id="site"><option value="hf">Hugging Face</option><option value="civitai">Civitai</option></select></label><label>保存类型<select id="dlCategory"><option value="character">人物 LoRA</option><option value="style">画风 LoRA</option><option value="diffusion_models">扩散模型 (diffusion_models)</option><option value="checkpoints">整合模型 (checkpoints)</option><option value="text_encoders">文本编码器 (text_encoders)</option><option value="vae">VAE</option><option value="controlnet">ControlNet</option><option value="model_patches">模型补丁 (model_patches)</option><option value="upscale_models">超分模型 (upscale_models)</option><option value="clip_vision">视觉编码器 (clip_vision)</option></select></label><label>原站文件链接或 C 站版本号<input id="target" autocomplete="off" spellcheck="false"></label></div>
+ <div class="row wrap"><label class="grow">只读访问令牌（受限文件可选）<input type="password" autocomplete="off" id="access" disabled placeholder="先检测原站，仅用于本次下载"></label><button class="primary" id="getLora" data-i="down">下载到本机</button></div><p class="hint" id="accessHint"></p><div id="transfer" hidden class="notice"></div>
+</details>
+<div class="panel topgap"><div class="row wrap"><h2>画笺内置路线模型与配套文件</h2><select class="small" id="filterRoute" aria-label="按工作流筛选资源"></select></div>
+<p class="hint">可对照文件名使用上方检索下载，或从作者页面手动放入对应目录。模型、编码器、VAE、LoRA 和插件均不随代码分发。安装后刷新 ComfyUI 再重新扫描。</p>
 <div id="resources"></div><h2 class="topgap">节点与插件</h2><div id="plugins"></div></div></section>
 <section id="monitor" class="view" hidden><div class="titlebar"><div><div class="eyebrow">DIAGNOSTICS</div><h1>运行诊断</h1></div><button class="plain" id="checkAgain" data-i="refresh">重新检测</button></div>
 <div class="panel"><div class="row"><h2>ComfyUI</h2><button class="link" id="setAgain">连接设置 ↗</button></div><div id="health"></div></div>
@@ -349,7 +508,7 @@
  <div id="refStrip" hidden><img id="refThumb" alt="本次参考图" hidden><span>本轮带图 · 发送时交给所选模型</span><button class="link" id="dropRef" hidden>移除</button></div>
  <div id="slashMenu" class="slashMenu" role="listbox" aria-label="斜杠命令" hidden></div>
  <div class="composer">
-  <textarea id="aiText" aria-label="对话内容" rows="1" maxlength="3000" placeholder="输入 /draw 出图、/search 检索，或直接说话由 AI 自动判断…"></textarea>
+  <textarea id="aiText" aria-label="对话内容" rows="1" maxlength="3000" placeholder="输入 /draw 出图、/customize 自定义拓展、/rollback 回滚，或直接说话…"></textarea>
   <button id="sendChat" class="primary">发送</button>
  </div>
  <div class="aiBottom">
@@ -382,6 +541,24 @@
   <div class="row setupFoot"><button type="button" class="light" id="setupSkipAll">跳过全部</button><div class="actions"><button type="button" class="plain" id="setupPrev" hidden>上一步</button><button type="button" class="plain" id="setupSkipStep">跳过此步</button><button type="button" class="primary" id="setupNext">保存并下一步</button></div></div>
  </div>
  <div id="setupAllPane" hidden></div>
+</dialog>
+<dialog id="extDialog" aria-label="拓展模块与版本回滚">
+ <div class="row extDialogHead">
+  <div class="actions wrap"><h2>拓展与版本回滚</h2><span id="extRevLabel" class="badge gray">当前版本 v0</span></div>
+  <div class="actions"><button type="button" id="extRollbackBtn" class="plain miniBtn" disabled>↩ 一键回滚上一版</button><button id="extClose" class="iconbutton" aria-label="关闭拓展管理" data-i="close"></button></div>
+ </div>
+ <p class="hint">每次通过 AI 新增、修改或手动管理拓展模块前，都会自动保存完整备份快照。未指定位置的模块默认规整放入左栏拓展区，绝不乱塞或覆盖核心界面。</p>
+ <div class="tabs extTabs" role="tablist">
+  <button type="button" data-ext-tab="modules" class="active">已装模块</button>
+  <button type="button" data-ext-tab="history">备份与回滚</button>
+  <button type="button" data-ext-tab="modal">弹窗工具</button>
+ </div>
+ <div id="extPane_modules" class="extPane"></div>
+ <div id="extPane_history" class="extPane" hidden></div>
+ <div id="extPane_modal" class="extPane" hidden>
+  <div id="extModalEmpty" class="empty">暂无顶栏弹窗型拓展。<br><span class="hint">对 AI 说「做一个放在顶栏弹窗里的…」即可收纳到此页，避免顶栏拥挤。</span></div>
+  <div id="extModalHost" class="extSlotHost" hidden></div>
+ </div>
 </dialog>
 <dialog id="modal"><div class="row"><h2 id="modalTitle"></h2><button class="iconbutton" data-i="close" id="close" aria-label="关闭"></button></div><div id="dialogBody"></div></dialog>
 <div id="toast" role="status" hidden></div><div id="lookShiftTip" class="lookShiftTip" role="tooltip" hidden></div></body></html>

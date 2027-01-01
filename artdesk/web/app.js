@@ -62,10 +62,13 @@ function stateForm(){
   const pw=poseEditor.weight();
   if(pw)model.pose_weight=pw;
  }
+ if(typeof builtImg2Img!=="undefined"&&builtImg2Img.active()){
+  model.img2img=builtImg2Img.meta();
+ }
  if(!isLocalMode()){
   const free={idea:$("idea").value.trim()};
   if(model.people>1)free.cast_names=poseEditor.names();
-  for(const key of ["route","size","seed","people","complex","writing","compact","writer_label","style","look","character","skeleton","pose_weight","group_detail"])free[key]=model[key];
+  for(const key of ["route","size","seed","people","complex","writing","compact","writer_label","style","look","character","skeleton","pose_weight","group_detail","img2img"])if(model[key]!==undefined)free[key]=model[key];
   return free;
  }
  model.mix=wordBank.selection();
@@ -203,6 +206,7 @@ function changeForm(){
  $("make").disabled=$("preview").disabled=$("export").disabled=$("apiWrite").disabled=true;
  $("copyFrame").disabled=true;
  clearTimeout(refreshTimer);snapshotId++;
+ if(typeof extensions!=="undefined")extensions.notifyState();
  if(fail||tooLarge){notice("请调整画幅或细化倍率。",true);return}
  refreshTimer=setTimeout(()=>inspect(false),140);
 }
@@ -219,6 +223,7 @@ function connection(state){
 function showEvents(state=snapshot?.state){
  const errors=[...notices,...(state?.errors||[]),...(snapshot?.errors||[]).map(message=>({message,id:"本机日志"}))];
  $("events").innerHTML=errors.map(row=>item(row.id,row.message,"","pulse")).join("")||'<div class="empty">近期没有发现异常</div>';
+ if(typeof netSearch!=="undefined")netSearch.renderStudioDiag();
 }
 const LOOK_LABELS=[
  "柔光薄涂 · 暖色赛璐璐","通透彩绘 · 霓虹高光","光影厚涂 · 电影质感","淡雅水彩 · 星雾柔边",
@@ -334,7 +339,19 @@ function renderCheck(){
  $("lookHint").textContent=$("style").value?"已选画风 LoRA，画风标签暂停。":targets.length?"仅影响 "+targets.map(stage=>config.models[stage]).join("、")+"（可与 3D 骨架叠加）· 按住 Shift 滑过技法词可看画风组合":"本路线不使用 Anima 画风语法。";
  $("rerollArt").hidden=$("result").hidden;
  $("rerollArt").disabled=busy;
+ if($("useAsImg2Img")){$("useAsImg2Img").hidden=$("result").hidden;$("useAsImg2Img").disabled=busy}
+ if(typeof builtImg2Img!=="undefined")builtImg2Img.syncBtn();
  $("routeDesc").textContent=(row.id===snapshot.recommended?"推荐 · ":"")+row.stages.map(stage=>config.models[stage]).join(" → ");
+ const routeSrcEl=$("routeSources");
+ if(routeSrcEl){
+  const routeObj=config?.routes?.find(item=>item.id===row.id);
+  const srcs=routeObj?.sources||[];
+  if(srcs.length){
+   routeSrcEl.innerHTML="源工作流参考："+srcs.map(s=>link(s.url,s.label)).join(" · ")+"（已开箱即用，仅供感兴趣时查看）";
+   routeSrcEl.hidden=false;
+  }else{routeSrcEl.hidden=true;routeSrcEl.innerHTML=""}
+ }
+ if(typeof netSearch!=="undefined")netSearch.setMissing("built",row.id,"",row.missing_items||[],{autoTrigger:false});
  notice(row.issues[0]||(pending?"ComfyUI 队列有任务，请稍后刷新":miss?(isLocalMode()?"请核对提示词":"等待分段 JSON 草稿"):"环境就绪 · "+(row.stages.length>1?"双阶段出图":"单阶段出图")),!!row.issues.length);
 }
 async function inspect(refresh=false){
@@ -388,8 +405,13 @@ async function inspect(refresh=false){
 }
 function routeList(){
  if(!snapshot)return;
- modal("工作流检查",'<p class="hint">分级参考本机小样，非通用质量排名。双人仅列通过实图抽测的路线，XL 需人物 LoRA。</p>'+snapshot.choices.map(r=>item(r.title+"（"+r.tier+"）",r.issues.join("；")||r.id,
-  r.ready?'<button data-use="'+esc(r.id)+'" class="plain">使用</button>':badge("缺条件","weak"),"layers")).join("")+'<button id="openFiles" class="plain">查看配套文件</button>');
+ const srcMap=Object.fromEntries((config?.routes||[]).map(item=>[item.id,item.sources||[]]));
+ const official=config?.officialTemplatesUrl?link(config.officialTemplatesUrl,"ComfyUI 官方工作流模板库"):"";
+ modal("工作流检查",'<p class="hint">分级参考本机小样，非通用质量排名。双人仅列通过实图抽测的路线，XL 需人物 LoRA。所有内置路线均已适配开箱即用，以下源链接仅供感兴趣时查阅原作者说明。</p>'+snapshot.choices.map(r=>{
+  const srcLinks=(srcMap[r.id]||[]).map(s=>link(s.url,s.label)).join(" ");
+  return item(r.title+"（"+r.tier+"）",r.issues.join("；")||r.id,
+   srcLinks+(r.ready?'<button data-use="'+esc(r.id)+'" class="plain">使用</button>':badge("缺条件","weak")),"layers");
+ }).join("")+'<div class="row wrap"><button id="openFiles" class="plain">查看配套文件</button>'+official+'</div>');
  all("[data-use]").forEach(el=>el.onclick=()=>{forced=el.dataset.use;$("route").value=forced;$("modal").close();changeForm()});
  bind("openFiles",()=>{$("modal").close();view("downloads")});
 }
@@ -475,7 +497,7 @@ const setupWizard=(()=>{
   const body=$("setupStepBody");
   if(step===0){
    body.innerHTML=`<h3>${steps[0].title}</h3>
-    <p class="hint">填写本机 ComfyUI 服务地址（如 <code>http://127.0.0.1:8188</code>）。用于读取已保存的工作流、核验节点与显存，并提交绘图和超分任务。暂未启动也可跳过，离线选词和导出不受影响。</p>
+    <p class="hint">填写本机 ComfyUI 服务地址（如 <code>http://127.0.0.1:8188</code>）。用于读取已保存的工作流、核验节点与显存，并提交文生图、图生图和超分任务。暂未启动也可跳过，离线选词和导出不受影响。</p>
     <label>本机 ComfyUI 服务地址<input id="wizUrl" placeholder="http://127.0.0.1:8188" value="${esc(s.url)}"></label>
     <p class="hint">当前状态：${st?.online?badge("已连接")+" "+esc(st.gpu||"本机 ComfyUI")+(st.total?` · 显存可用 ${st.vram} / ${st.total} GiB`:""):badge("未连接","weak")+" "+esc(st?.error||"尚未连接本机 ComfyUI")}</p>`;
    $("setupNext").textContent="保存并下一步";
@@ -639,8 +661,172 @@ async function instruction(){
  <div class="row">${link("https://www.qianwen.com/","千问")}${link("https://chat.deepseek.com/","DeepSeek")}<button id="copyNow" class="primary">复制当前框架</button></div>`);
  bind("copyNow",()=>copy(result.instruction));
 }
+function fitSizeForAspect(natW,natH,xlOnly=false){
+ const presets=(config?.sizes||["768x1024","896x1152","1024x1024","1152x896","1024x1536","1344x768"]);
+ const aspect=natW/natH;
+ let matched="";
+ for(const item of presets){
+  const [pw,ph]=item.split("x").map(Number);
+  if(xlOnly&&(Math.min(pw,ph)<640||Math.max(pw,ph)>1536||pw*ph>1572864))continue;
+  if(Math.abs(pw/ph-aspect)/aspect<=0.02){matched=item;break}
+ }
+ if(matched)return {preset:matched,w:Number(matched.split("x")[0]),h:Number(matched.split("x")[1])};
+ const area=xlOnly?1000000:1048576;
+ let w=Math.sqrt(area*aspect),h=w/aspect;
+ const maxSide=xlOnly?1536:2048,minSide=xlOnly?640:384,cap=xlOnly?1572864:3145728;
+ if(Math.max(w,h)>maxSide){const s=maxSide/Math.max(w,h);w*=s;h*=s}
+ if(Math.min(w,h)<minSide){const s=minSide/Math.min(w,h);w*=s;h*=s}
+ w=Math.max(minSide,Math.min(maxSide,16*Math.round(w/16)));
+ h=Math.max(minSide,Math.min(maxSide,16*Math.round(h/16)));
+ while(w*h>cap){if(w>=h)w-=16;else h-=16}
+ return {preset:"custom",w,h};
+}
+const builtImg2Img=(()=>{
+ let expanded=false,source="",image="",preview="",label="",width=0,height=0;
+ const active=()=>!!(source||image);
+ function meta(){
+  if(!active())return undefined;
+  const out={enabled:true,denoise:Number($("img2imgDenoise").value||0.58),crop:$("img2imgCrop").value||"center"};
+  if(width>0&&height>0)out.input_size=[width,height];
+  return out;
+ }
+ function payload(){
+  if(!active())return undefined;
+  const out=meta();
+  if(source)out.source=source;
+  else out.image=image;
+  return out;
+ }
+ function syncBtn(){
+  const btn=$("img2imgOpen");
+  if(!btn)return;
+  const on=(typeof studioTools!=="undefined"&&studioTools.personal())?studioTools.hasBaseImage():active();
+  btn.setAttribute("aria-pressed",String(!!on));
+ }
+ function syncUi(){
+  const has=active();
+  const panel=$("builtImgPanel");
+  const dVal=Number($("img2imgDenoise").value||0.58).toFixed(2);
+  $("img2imgDenoiseVal").textContent=dVal;
+  panel.classList.toggle("active",has);
+  const badgeEl=$("builtImgState");
+  badgeEl.textContent=has?"已启用 · 重绘 "+dVal:"未启用（文生图）";
+  badgeEl.className="badge"+(has?"":" gray");
+  $("builtImgResult").disabled=$("result").hidden;
+  $("builtImgPreviewRow").hidden=!has;
+  if(has){
+   $("builtImgThumb").src=preview;
+   $("builtImgName").textContent=label||"图生图底图";
+   $("builtImgMeta").textContent=(width&&height?width+" × "+height+" · ":"")+($("img2imgCrop").value==="center"?"居中裁切":"拉伸适配");
+  }else{
+   $("builtImgThumb").removeAttribute("src");
+  }
+  const open=expanded||has;
+  $("builtImgCard").hidden=!open;
+  $("builtImgToggle").textContent=open?"收起":"展开";
+  $("builtImgToggle").setAttribute("aria-expanded",String(open));
+  all("[data-i2i-denoise]").forEach(btn=>btn.setAttribute("aria-pressed",String(Math.abs(Number(btn.dataset.i2iDenoise)-Number(dVal))<0.005)));
+  const routeObj=config?.routes?.find(item=>item.id===$("route").value);
+  const twoStage=!routeObj||routeObj.stages.length>1;
+  $("builtImgHint").textContent=has&&twoStage?"双采路线会在首段重绘（"+dVal+"），并在第二段自动封顶防漂移，保持原构图与细节。":"支持 PNG、JPEG、WebP（20 MB 内，单边 ≤ 4096），本机自动剥离 EXIF 后传入 ComfyUI。";
+  syncBtn();
+ }
+ function apply(next){
+  source=next.source||"";image=next.image||"";preview=next.preview||"";
+  label=next.label||"";width=next.width||0;height=next.height||0;
+  expanded=true;
+  syncUi();
+  const draft=$("reply").value;
+  changeForm();
+  $("reply").value=draft;
+ }
+ function readSrc(src,name,extra){
+  const probe=new Image();
+  probe.onload=()=>{
+   if(probe.naturalWidth*probe.naturalHeight>12582912||Math.max(probe.naturalWidth,probe.naturalHeight)>4096){
+    note("底图超过单边 4096 或 1200 万像素，请换用较小图片。",true);return;
+   }
+   apply({...extra,preview:src,label:name,width:probe.naturalWidth,height:probe.naturalHeight});
+   note("已载入图生图底图："+name);
+  };
+  probe.onerror=()=>note("无法读取底图，请选择有效的 PNG、JPEG 或 WebP。",true);
+  probe.src=src;
+ }
+ function useResult(){
+  if($("result").hidden)throw Error("当前画布还没有成图，请先出图或选择本机图片。");
+  const url=$("result").getAttribute("src");
+  if(!/^\/images\/[0-9a-f]{32}\/(base|final)\.png$/.test(url||""))throw Error("当前图片暂不支持作为本机图生图底图。");
+  readSrc(url,"当前成图",{source:url,image:""});
+  $("builtImgPanel").scrollIntoView({behavior:"smooth",block:"nearest"});
+ }
+ function matchRatio(){
+  if(!width||!height)return;
+  const routeObj=config?.routes?.find(item=>item.id===$("route").value);
+  const fit=fitSizeForAspect(width,height,!!routeObj?.xl);
+  $("size").value=fit.preset;
+  if(fit.preset==="custom"){$("pixelsWide").value=String(fit.w);$("pixelsHigh").value=String(fit.h)}
+  const draft=$("reply").value;
+  changeForm();
+  $("reply").value=draft;
+  note("已按底图比例调整画幅为 "+fit.w+" × "+fit.h);
+ }
+ function reset(){
+  source="";image="";preview="";label="";width=0;height=0;expanded=false;
+  $("img2imgDenoise").value="0.58";$("img2imgCrop").value="center";
+  syncUi();
+ }
+ function open(){
+  expanded=true;syncUi();
+  $("builtImgPanel").scrollIntoView({behavior:"smooth",block:"nearest"});
+ }
+ function init(){
+  bind("builtImgToggle",()=>{expanded=!expanded;syncUi()});
+  bind("builtImgResult",useResult);
+  bind("builtImgPick",()=>$("builtImgFile").click());
+  bind("builtImgClear",()=>{
+   source="";image="";preview="";label="";width=0;height=0;syncUi();
+   const draft=$("reply").value;changeForm();$("reply").value=draft;
+   note("已清除图生图底图，恢复文生图。");
+  });
+  bind("builtImgMatchRatio",matchRatio);
+  $("builtImgFile").onchange=()=>{
+   const file=$("builtImgFile").files[0];$("builtImgFile").value="";
+   if(!file)return;
+   if(file.size>20*1024*1024){note("底图文件请控制在 20 MB 以内。",true);return}
+   if(!["image/png","image/jpeg","image/webp"].includes(file.type)){note("仅支持 PNG、JPEG 或 WebP 图片。",true);return}
+   const reader=new FileReader();
+   reader.onload=()=>readSrc(reader.result,file.name,{source:"",image:String(reader.result).split(",")[1]||""});
+   reader.readAsDataURL(file);
+  };
+  $("img2imgDenoise").oninput=syncUi;
+  $("img2imgDenoise").onchange=()=>{syncUi();if(active()){const draft=$("reply").value;changeForm();$("reply").value=draft}};
+  $("img2imgCrop").onchange=()=>{syncUi();if(active()){const draft=$("reply").value;changeForm();$("reply").value=draft}};
+  all("[data-i2i-denoise]").forEach(btn=>btn.onclick=()=>{
+   $("img2imgDenoise").value=btn.dataset.i2iDenoise;syncUi();
+   if(active()){const draft=$("reply").value;changeForm();$("reply").value=draft}
+  });
+  syncUi();
+ }
+ function loadDataUrl(dataUrl,name="拓展处理图",opts={}){
+  if(opts.denoise!==undefined)$("img2imgDenoise").value=String(Math.max(0.10,Math.min(0.98,Number(opts.denoise)||0.58)));
+  if(opts.crop&&["center","disabled"].includes(opts.crop))$("img2imgCrop").value=opts.crop;
+  readSrc(String(dataUrl),name,{source:"",image:String(dataUrl).split(",")[1]||""});
+  $("builtImgPanel").scrollIntoView({behavior:"smooth",block:"nearest"});
+ }
+ function loadJobUrl(url,name="当前成图",opts={}){
+  if(!/^\/images\/[0-9a-f]{32}\/(base|final)\.png$/.test(url||""))throw Error("当前图片暂不支持作为本机图生图底图。");
+  if(opts.denoise!==undefined)$("img2imgDenoise").value=String(Math.max(0.10,Math.min(0.98,Number(opts.denoise)||0.58)));
+  if(opts.crop&&["center","disabled"].includes(opts.crop))$("img2imgCrop").value=opts.crop;
+  readSrc(url,name,{source:url,image:""});
+  $("builtImgPanel").scrollIntoView({behavior:"smooth",block:"nearest"});
+ }
+ return {init,meta,payload,active,useResult,loadDataUrl,loadJobUrl,reset,open,syncUi,syncBtn};
+})();
 function packet(){
- const data={form:stateForm(),...director.tune()};
+ const form=stateForm();
+ const i2i=builtImg2Img.payload();
+ if(i2i)form.img2img=i2i;
+ const data={form,...director.tune()};
  if(currentMode==="api"&&writerJob)data.writer_job=writerJob;
  if(!isLocalMode())data.draft=$("reply").value;
  return data;
@@ -665,7 +851,7 @@ async function showPreview(save){
  if(JSON.stringify(report)!==JSON.stringify(packet()))throw Error("设定已变更，请重新检查草稿");
  if(save){
   const blob=result.pose_bundle?new Blob([Uint8Array.from(atob(result.pose_bundle),letter=>letter.charCodeAt(0))],{type:"application/zip"}):new Blob([JSON.stringify(result.graph,null,2)],{type:"application/json"});
-  const a=document.createElement("a");a.download="artdesk_"+$("route").value+(result.pose_bundle?".zip":".json");a.href=URL.createObjectURL(blob);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);note(result.pose_bundle?"解压后把 input 内控制图放进 ComfyUI/input，再使用 JSON":"已导出 ComfyUI API 工作流");return;
+  const a=document.createElement("a");a.download="artdesk_"+$("route").value+(result.pose_bundle?".zip":".json");a.href=URL.createObjectURL(blob);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);note(result.pose_bundle?"解压后把 input 内底图/控制图放进 ComfyUI/input，再使用 workflow.json":"已导出 ComfyUI API 工作流");return;
  }
  modal("提示词检查通过",'<p><strong>'+esc(recipeLabel(result.recipe))+'</strong></p><p class="hint">'+esc(result.brief)+'</p>'+Object.entries(result.prompts).map(([stage,part])=>'<h3>'+esc(config.models[stage])+'</h3><pre>'+esc(part.positive)+(part.negative?'\n\n负向：'+esc(part.negative):"")+'</pre>').join("")+'<button class="plain" id="copyDraft">复制分段 JSON</button><button class="plain" id="saveRecipe">下载复刻记录</button>');
  bind("saveRecipe",()=>{
@@ -734,7 +920,7 @@ function fitCanvas(){
 function showImage(row){
  previewingRatio=false;
  $("result").onload=fitCanvas;
- $("result").src=row.image;$("result").hidden=false;$("rerollArt").hidden=false;$("rerollArt").disabled=busy;$("sketch").style.display="none";$("illustration").hidden=true;$("saveImage").hidden=false;$("saveImage").href=row.image;$("caption").textContent="已生成 · 点击放大";$("caption").title=row.folder;director.updateDock();
+ $("result").src=row.image;$("result").hidden=false;$("rerollArt").hidden=false;$("rerollArt").disabled=busy;if($("useAsImg2Img")){$("useAsImg2Img").hidden=false;$("useAsImg2Img").disabled=busy}if(typeof builtImg2Img!=="undefined")builtImg2Img.syncUi();$("sketch").style.display="none";$("illustration").hidden=true;$("saveImage").hidden=false;$("saveImage").href=row.image;$("caption").textContent="已生成 · 点击放大";$("caption").title=row.folder;director.updateDock();if(typeof extensions!=="undefined")extensions.notifyState();
 }
 async function submit(kind){
  if(busy||invalid)return;
@@ -742,13 +928,14 @@ async function submit(kind){
  const body=kind==="write"?{form:stateForm(),secret:key}:packet();
  busy=true;studioTools.buttons();director.updateDock();renderCheck();
  const progress=$("job");progress.hidden=false;progress.className="job";progress.textContent="正在检查…";
+ if(typeof netSearch!=="undefined")netSearch.clearLastJobError();
  try{
   const result=await task(kind,body,status=>progress.textContent=status);
   if(kind==="render"){showImage(result);progress.textContent="图片及复刻记录已保存到 "+result.folder}
   else if(JSON.stringify(stateForm())===captured&&currentMode==="api"){
    $("reply").value=JSON.stringify(result.draft,null,2);progress.textContent="草稿已通过本机检查，确认后可出图。";
   }else{progress.textContent="设定已变更，草稿未自动覆盖。";modal("上一次 API 草稿",'<pre>'+esc(JSON.stringify(result.draft,null,2))+'</pre>')}
- }catch(err){progress.className="job bad";progress.textContent=err.message;throw err}
+ }catch(err){progress.className="job bad";progress.textContent=err.message;if(typeof netSearch!=="undefined")netSearch.setLastJobError(err.message);throw err}
  finally{busy=false;studioTools.buttons();director.updateDock();renderCheck();if(kind==="render")inspect(true)}
 }
 function mapping(row){
@@ -795,13 +982,16 @@ function renderLibrary(){
 
 const sites={
  hf:{label:"Hugging Face",home:"https://huggingface.co",mirror:"https://hf-mirror.com",login:"/login",tokens:"/settings/tokens",browse:"/models?search=LoRA"},
- civitai:{label:"Civitai",home:"https://civitai.com",mirror:"https://civitai.red",login:"/login",tokens:"/user/account",browse:"/models?types=LORA"}
+ civitai:{label:"Civitai",home:"https://civitai.com",mirror:"https://civitai.red",login:"/login",tokens:"/user/account",browse:"/models?types=LORA"},
+ github:{label:"GitHub 开源检索",home:"https://github.com",mirror:"",login:"",tokens:"",browse:"/search?q=comfyui+workflow&type=repositories"}
 };
 function renderSites(){
  $("sites").innerHTML=Object.entries(sites).map(([id,site])=>{
   const probe=probes[id];
-  const user=probe?.origin_ok?link(site.home+site.login,"登录官网")+link(site.home+site.tokens,"获取访问令牌"):'<span class="hint">原站检测成功后可登录</span>';
-  return `<div class="box"><div class="row"><b>${site.label}</b>${badge(!probe?"未检测":probe.origin_ok?"原站可用":"原站未连接",probe?.origin_ok?"":"weak")}</div><p class="hint">${esc(probe?.message||"公开资源可先尝试国内入口。")}</p><div class="actions">${link(site.mirror+site.browse,"镜像找 LoRA")}${link(site.home+site.browse,"原站找 LoRA")}${user}</div></div>`;
+  const isGh=id==="github";
+  const user=isGh?"":probe?.origin_ok?link(site.home+site.login,"登录官网")+link(site.home+site.tokens,"获取访问令牌"):'<span class="hint">原站检测成功后可登录</span>';
+  const links=isGh?link(site.home+site.browse,"开源工作流"):link(site.mirror+site.browse,"镜像入口")+link(site.home+site.browse,"原站入口")+user;
+  return `<div class="box"><div class="row"><b>${site.label}</b>${badge(!probe?"未检测":probe.origin_ok?"原站可用":probe.mirror_ok?"镜像可用":"未连接",probe?.origin_ok?"":"weak")}</div><p class="hint">${esc(probe?.message||(isGh?"用于检索开源工作流与自定义节点仓库。":"公开资源可先尝试国内镜像入口。"))}</p><div class="actions wrap">${links}</div></div>`;
  }).join("");
  const site=$("site").value;
  const probed=probes[site];
@@ -809,30 +999,33 @@ function renderSites(){
  if(!probed?.origin_ok)$("access").value="";
  $("target").placeholder=site==="hf"?"https://huggingface.co/作者/仓库/blob/main/名称.safetensors":"版本号或含 modelVersionId 的原站链接";
  $("getLora").disabled=!probed||(!probed.origin_ok&&!probed.mirror_ok)||locked;
- $("accessHint").textContent="仅支持标准 SafeTensors LoRA，最大 600 MiB。"+(!probed?"请先检测原站与镜像。":"下载后在模型库登记底模和触发词。")+"令牌仅发往所选原站，不交给镜像。";
+ $("accessHint").textContent="支持 SafeTensors / GGUF 权重（LoRA ≤ 2 GiB，其他底模/编码器 ≤ 64 GiB）。"+(!probed?"请先点击右上角「检测原站与镜像」。":"下载后自动校验文件头与 SHA-256。")+"访问令牌仅发往所选原站，绝不交给镜像。";
 }
 async function probe(){
  $("net").disabled=true;$("net").textContent="检测中…";
  $("access").value="";
  try{
  probes={};renderSites();
- const checks=await Promise.allSettled(Object.keys(sites).map(async id=>{probes[id]=await api("network",{site:id})}));
- checks.forEach(row=>{if(row.status==="rejected")failed(row.reason)});
+ probes=await api("net_probe",{});
  renderSites();resources();
  }finally{$("net").disabled=false;$("net").innerHTML=icon("pulse")+"重新检测"}
 }
 async function download(){
- const packet={site:$("site").value,role:$("role").value,target:$("target").value.trim(),token:$("access").value};
+ const kind=$("dlCategory").value||"character";
+ const packet={site:$("site").value,kind,target:$("target").value.trim(),token:$("access").value,prefer:$("netSourcePref").value||"auto"};
  $("access").value="";
  if(!packet.target)throw Error("请填写文件地址或版本号");
  const progress=$("transfer");progress.className="notice";progress.hidden=false;progress.textContent="准备下载";
  locked=true;renderSites();
  try{
-  const data=await task("download",packet,status=>progress.textContent=status);
-  progress.textContent="下载完成："+data.file+" · "+data.source+" · SHA-256 "+data.sha256;
-  currentTab="unknown";await inspect(true);
-  const row=inventory.find(r=>r.file===data.file&&r.role==="unknown");
-  if(row){mapping(row);$("regRole").value=packet.role;$("regRole").onchange()}
+  const data=await task("download_asset",packet,status=>progress.textContent=status);
+  progress.textContent="下载完成："+data.file+" · "+data.source+" · SHA-256 "+data.sha256.slice(0,16)+"…";
+  if(kind==="character"||kind==="style")currentTab="unknown";
+  await inspect(true);
+  if(kind==="character"||kind==="style"){
+   const row=inventory.find(r=>r.file.split("/").pop()===data.filename&&r.role==="unknown");
+   if(row){mapping(row);$("regRole").value=kind;$("regRole").onchange()}
+  }
  }catch(error){progress.className="notice bad";progress.textContent=error.message;throw error}
  finally{locked=false;renderSites()}
 }
@@ -894,8 +1087,11 @@ async function init(){
  wordBank.init();
  poseEditor.init();
  director.init();
+ builtImg2Img.init();
  studioTools.init();
+ if(typeof extensions!=="undefined")extensions.init(config.customizations);
  setupWizard.init();
+ if(typeof netSearch!=="undefined")netSearch.init();
  fill("look",[["off","不添加"],["auto","原池自动策略"],["random","固定种子随机选组"],...config.looks.map((_,index)=>[String(index+1),String(index+1).padStart(2,"0")+" · "+(LOOK_LABELS[index]||("自定义技法组 "+String(index+1).padStart(2,"0")))])],"off");
  buildLookMenu();
  $("look").onchange=()=>{forced=$("route").value;syncLookUI();changeForm()};
@@ -945,7 +1141,9 @@ async function init(){
  bind("setAgain",()=>settings({mode:"guide",step:0}));
  bind("apiPrefs",()=>settings({mode:"guide",step:2}));
  for(const id of ["refresh","rescan","checkAgain"])bind(id,async()=>{await inspect(true);note("已重新扫描")});
- bind("reset",()=>{director.reset();$("groupDetail").value="auto";forced="";poseEditor.reset();wordBank.reset();$("idea").value="";mode("lexicon");$("result").hidden=true;$("rerollArt").hidden=true;$("sketch").style.display="";$("illustration").hidden=false;$("saveImage").hidden=true;$("caption").textContent="生成后在这里查看图片";director.updateDock()});
+ bind("reset",()=>{director.reset();builtImg2Img.reset();$("groupDetail").value="auto";forced="";poseEditor.reset();wordBank.reset();$("idea").value="";mode("lexicon");$("result").hidden=true;$("rerollArt").hidden=true;if($("useAsImg2Img"))$("useAsImg2Img").hidden=true;$("sketch").style.display="";$("illustration").hidden=false;$("saveImage").hidden=true;$("caption").textContent="生成后在这里查看图片";director.updateDock()});
+ bind("img2imgOpen",()=>{if(studioTools.personal())studioTools.openImg2Img();else builtImg2Img.open()});
+ bind("useAsImg2Img",()=>{if(studioTools.personal())studioTools.useResultAsBase();else builtImg2Img.useResult()});
  bind("dice",()=>{$("seed").value=Math.floor(Math.random()*2147483646);changeForm()});
  bind("rerollArt",async()=>{
   if(busy)return;

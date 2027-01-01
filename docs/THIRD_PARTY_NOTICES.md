@@ -36,6 +36,19 @@ SOFTWARE.
 
 控制台界面、3D 骨架示意图及独立 DSH 插件（`dsh-plugin/`）均由本项目独立编写。`dsh-plugin/` 仅针对可选的 `@deepseek-ai/cordis` 与 `@deepseek-ai/dsh-tools` 对等接口进行净室实现，不包含第三方插件源码或权重。`assets/workflows/artdesk` 下的 ComfyUI API JSON 由本项目构图代码生成，供已安装相应依赖的用户调用。它们使用中性示例，XL 路线的人物触发词与文件名为占位符。模型和插件名称用于标识依赖，不表示第三方背书。下载入口的上游模型卡、许可和账号要求各自适用。
 
+## 开源工作流致谢与源链接
+
+画笺内置的 14 条 API 编译路线与 3 份图生图画布模板均已在本地适配为开箱即用（不强制用户跳转外部页面）；为尊重原作者与上游项目，控制台界面内（网络检索、我的工作流、画笺工作流、工作流详情）均保留对应的可选访问链接：
+
+- [Comfy-Org/workflow_templates](https://github.com/Comfy-Org/workflow_templates)（ComfyUI 官方通用工作流模板库）
+- [Comfy-Org/MOSS-Image](https://huggingface.co/Comfy-Org/MOSS-Image)（MOSS SFT / Base 布局相关工作流参考）
+- [circlestone-labs/Anima](https://huggingface.co/circlestone-labs/Anima) 与 [Gazingstars123/Anima-2.9B](https://huggingface.co/Gazingstars123/Anima-2.9B)（Anima 2.9B / Base / Gem 工作流参考）
+- [KeithZ117/Comfyui-anima-sampler](https://github.com/KeithZ117/Comfyui-anima-sampler)（Anima Flow 采样器与工作流参考）
+- [GumGum10/comfyui-anima-3-8B](https://github.com/GumGum10/comfyui-anima-3-8B)（Anima 3.8B 节点与工作流参考）
+- [shin131002/ComfyUI-Anima-Remap](https://github.com/shin131002/ComfyUI-Anima-Remap)（Anima LoRA 层迁移节点参考）
+- [Comfy-Org/Krea-2](https://huggingface.co/Comfy-Org/Krea-2)（Krea 2 工作流参考）
+- [cagliostrolab/animagine-xl-4.0](https://huggingface.co/cagliostrolab/animagine-xl-4.0)（Animagine XL 4.0 工作流参考）
+
 ## 模型、节点与成图
 
 仓库的 MIT 许可只涵盖发布者有权许可的内容。下表列的是调用关系，不能用它替代某个具体版本的许可。使用者另行安装 ComfyUI、模型和节点，仓库不附模型权重、第三方节点源码或厂商工作流包。
@@ -56,4 +69,4 @@ SOFTWARE.
 - `artdesk/data/community.psv` 是适配索引：人物和作品名、预制外观、版本号、文件名、摘要及必要激活词。词库使用语言模型辅助起稿和复核校正，不包含权重；版本和摘要只能确认文件对应关系，不证明训练素材、激活词或角色的授权。
 - **商标与角色名指示性使用声明（Nominative Use Disclaimer）**：词库文本索引（`artdesk/data/people.psv`、`artdesk/data/men.psv`、`artdesk/data/cast_index.csv`、`artdesk/data/community.psv`）与文档示例中所提及的任何第三方作品名、角色名、画师标签或社区模型名，均仅作兼容性识别、提示词检索与技术说明之指示性引用；相关商标与角色知识产权归各自权利人所有，本仓库与其不存在隶属、合作、授权或背书关系，亦不随仓分发任何第三方角色美术资产或模型权重。
 - **全部随仓库发布的展示图与样图（按本仓库 MIT 许可提供）**：`artdesk/web/pose-wave.png`（单人左手挥手）、`artdesk/web/pose-duo.png`（双人击掌）、`artdesk/web/pose-pat.png`（双人身高对齐摸头）、`artdesk/web/pose-group.png`（三人共享舞台：交谈 + 指星），以及 `docs/samples/` 下的全部 15 份原创角色样图/拼图/脱敏 UI 截图与 `docs/sample_prompts.json` 均为本项目独立设计的 100% 原创角色成图或本机脱敏界面截图，不含第三方商业角色，且已移除工作流与 EXIF 元数据。实际生成依赖各自底模，使用第三方底模权重输出时请同时遵守对应底模许可（见上表）。
-- 公开版本不附白垩光等第三方插件的词库、模板、样图包和专用节点。新增第三方内容时应记录来源、版本、许可及允许分发的范围。
+- 公开版本不附任何受限第三方插件的词库、模板、样图包或专用节点。新增第三方内容时应记录来源、版本、许可及允许分发的范围。

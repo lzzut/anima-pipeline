@@ -6,6 +6,7 @@ import sys
 from . import bridge, harness
 from .core import (
     authoring,
+    customizations,
     engine,
     export,
     gender,
@@ -23,7 +24,9 @@ from .media import (
     classify,
     gallery,
     graph_convert,
+    img2img,
     imports,
+    net_search,
     node_edits,
     personal,
     remap,
@@ -34,12 +37,12 @@ from .media import (
 from .ai import assistant, conversation, voice
 
 for _alias, _module in (
-    ("authoring", authoring), ("engine", engine), ("export", export), ("gender", gender),
+    ("authoring", authoring), ("customizations", customizations), ("engine", engine), ("export", export), ("gender", gender),
     ("group_detail", group_detail), ("lexicon", lexicon), ("offline", offline), ("palette", palette),
     ("required_actors", required_actors), ("roster", roster), ("wordbank", wordbank),
     ("ensemble", ensemble), ("pose_files", pose_files), ("regions", regions), ("skeleton", skeleton),
     ("catalog", catalog), ("classify", classify), ("gallery", gallery), ("graph_convert", graph_convert),
-    ("imports", imports), ("node_edits", node_edits), ("personal", personal), ("remap", remap),
+    ("img2img", img2img), ("imports", imports), ("net_search", net_search), ("node_edits", node_edits), ("personal", personal), ("remap", remap),
     ("runtime", runtime), ("sources", sources), ("upscale", upscale),
     ("assistant", assistant), ("conversation", conversation), ("voice", voice),
 ):

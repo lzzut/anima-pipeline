@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from . import group_detail, offline, palette, wordbank, roster, authoring, required_actors
 from ..pose import ensemble, skeleton
-from ..media import catalog, remap
+from ..media import catalog, img2img, remap
 from ..bridge import studio, policy, CATALOG, cli, identity_key
 
 SIZES = ("768x1024", "896x1152", "1024x1024", "1152x896", "1024x1536", "1344x768")
@@ -35,11 +35,12 @@ def clean(raw):
         raise ValueError("请重新选择人物性别")
     detail_request = raw.get("group_detail", "auto")
     pose_control = raw.get("skeleton")
+    img2img_raw = raw.get("img2img")
     if raw.get("remap_lora") and raw.get("writing") in ("web","api") and "idea" in raw:
         raise ValueError("手动 LoRA 迁移请使用点选词库")
     form["creative"] = raw.get("writing") in ("web", "api") and "idea" in raw
     if form["creative"]:
-        allowed = {"writing","idea","people","complex","route","size","seed","compact","writer_label","style","character","look","cast_names","pose_weight"}
+        allowed = {"writing","idea","people","complex","route","size","seed","compact","writer_label","style","character","look","cast_names","pose_weight","img2img"}
         raw = {key: value for key, value in raw.items() if key in allowed}
         form = {**form, **dict.fromkeys(offline.OPTIONS, ""), "creative": True, "idea": raw["idea"]}
     if not form["creative"]:
@@ -104,6 +105,7 @@ def clean(raw):
             raise ValueError("姿态权重需使用 ComfyUI 中的相对文件名")
     form["pose_weight"] = pose_weight
     form["skeleton"] = skeleton.validate(form, pose_control)
+    form["img2img"] = img2img.clean(img2img_raw)
     form["adjustments"] = wordbank.coordinate(form) if form["writing"] == "lexicon" else []
     if form["theme"] == "kimono" and form["place"] == "market":
         raise ValueError("和服不搭配摊位背景，请改选庭园、街道或露台")
@@ -257,13 +259,20 @@ def describe(raw, inventory, info, files):
             problem = skeleton.availability(info, profile.id, weight=form.get("pose_weight") or None)
             if problem:
                 issues.insert(0, problem)
+        if form.get("img2img"):
+            problem = img2img.availability(info)
+            if problem:
+                issues.insert(0, problem)
         if not info and disk:
             issues.extend("本机缺少：" + name for kind, name in needs if (kind, name.split("/")[-1]) not in disk)
         if restriction:
             issues = [message for message in issues if "CHARACTER_LORA.safetensors" not in message]
             issues.insert(0, restriction)
+        missing_items = catalog.structured_missing(graph, info, files)
+        if restriction:
+            missing_items = [m for m in missing_items if m.get("exact_name") != "CHARACTER_LORA.safetensors"]
         choices.append(dict(id=profile.id, title=profile.title, tier=tier(profile.id), stages=stages, issues=issues, blocked=restriction,
-                            needs=[name for kind, name in needs], ready=not issues, xl=profile.requires_character_lora))
+                            needs=[name for kind, name in needs], missing_items=missing_items, ready=not issues, xl=profile.requires_character_lora))
     ranked = sorted(choices, key=lambda row: (bool(row["blocked"]), not row["ready"],
                     order.index(row["id"]) if row["id"] in order else 100))
     chosen = next((row for row in ranked if not row["blocked"]), None)
@@ -291,7 +300,7 @@ def parse_reply(value):
     return value
 
 
-def make(raw, inventory, directory="", *, instruction=False, draft=None, info=None):
+def make(raw, inventory, directory="", *, instruction=False, draft=None, info=None, jobs_dir=None):
     form = clean(raw)
     profile = studio.routes.get_profile(raw["route"])
     roster.validate(form, profile)
@@ -333,6 +342,8 @@ def make(raw, inventory, directory="", *, instruction=False, draft=None, info=No
             framework += "\n" + authoring.creative_rules(form["people"])
         if form["skeleton"]:
             framework += "\n画面构图以已应用骨架为准，原始想法中的人物、场景和光影尽量保留。两段都需写明各自的站位、姿态、朝向，不互换身份，不添加未指定人物或与姿态冲突的互动。不要把骨架、人偶、模型或关节线画进画面。"
+    if form.get("img2img") and framework:
+        framework += f"\n本次为图生图模式（首段重绘幅度 {form['img2img']['denoise']:.2f}）：请直接描写目标成图的完整画面、人物特征与光影细节，不要写“把原图改成……”等修图指令语句。"
     if instruction:
         return framework
     supplied = draft is not None
@@ -435,6 +446,23 @@ def make(raw, inventory, directory="", *, instruction=False, draft=None, info=No
         recipe["resources"].append({"kind":adapter_spec["resource_kind"],"file":chosen_weight})
         if adapter_id == "moss_pose_lora":
             recipe["loras"].append({"file":chosen_weight, "strength_model":strength, "role":"pose"})
+    extra_files = {}
+    if form.get("img2img"):
+        init_name, init_bytes, init_size = img2img.prepare_image(form["img2img"], jobs_dir)
+        img2img.patch(graph, init_name, width, height, denoise=form["img2img"]["denoise"], crop=form["img2img"]["crop"])
+        recipe["img2img"] = {
+            "image": init_name,
+            "denoise": form["img2img"]["denoise"],
+            "crop": form["img2img"]["crop"],
+            "input_size": list(init_size),
+            "target_size": [width, height],
+        }
+        recipe["sampling"] = [
+            {"node": node["class_type"], **{key: value for key, value in node["inputs"].items()
+             if isinstance(value, (int, float, str))}}
+            for node in graph.values() if node["class_type"] in ("KSampler", "AnimaFlowCorrectiveSampler")
+        ]
+        extra_files[init_name] = init_bytes
     if detail != 1:
         recipe.update(base_size=[width,height], size=list(final_size), group_detail=detail)
         if detail_denoise is not None:
@@ -458,8 +486,11 @@ def make(raw, inventory, directory="", *, instruction=False, draft=None, info=No
                           and form[key] and (form["people"] == 2 or "2" not in key)}
     if supplied and form["writing"] not in ("web", "api"):
         recipe.update(writer="manual-or-edited", template=None)
-    return {"draft": original_reply or draft, "prompts": prompts, "graph": graph, "brief": brief,
-            "look": chosen.get("look"), "recipe": recipe}
+    packet = {"draft": original_reply or draft, "prompts": prompts, "graph": graph, "brief": brief,
+              "look": chosen.get("look"), "recipe": recipe}
+    if extra_files:
+        packet["_files"] = extra_files
+    return packet
 
 
 def resources():

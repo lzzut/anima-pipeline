@@ -39,9 +39,13 @@ DeepSeek 密钥从 `DEEPSEEK_API_KEY` 环境变量或本机 `.env` 读取，不�
 
 ## ArtDesk
 
-控制台仅监听 127.0.0.1。初次打开会弹出逐项配置引导，完成或跳过状态仅存于浏览器 `localStorage`（`artdesk.onboarding.v1`），随时可点右上角小齿轮重新配置。保存的设置只有 ComfyUI 地址、模型目录和 DeepSeek 模型 ID，不含任何密钥。运行数据、图片、工作流、错误及用户自建 LoRA 登记保存在本机 `output/artdesk` 下。ComfyUI 还会在自己的目录保存输入和输出；打开骨架时会把程序生成的姿态 PNG 送到本机 ComfyUI 的输入目录。手动勾选保存迁移时，插件可在模型目录另存权重。导出的 JSON、复刻记录和骨架 ZIP 可能包含描述、角色、触发词、模型相对文件名与姿态。API 或网页写稿显式选人物 LoRA 时，人物名及作品随简报交给写稿方；普通点选不会调用写稿服务。
+控制台仅监听 127.0.0.1。初次打开会弹出逐项配置引导，完成或跳过状态仅存于浏览器 `localStorage`（`artdesk.onboarding.v1`），随时可点右上角小齿轮重新配置。保存的设置只有 ComfyUI 地址、模型目录和 DeepSeek 模型 ID，不含任何密钥。运行数据、图片、工作流、错误及用户自建 LoRA 登记保存在本机 `output/artdesk` 下。ComfyUI 还会在自己的目录保存输入和输出；打开骨架或图生图时会把程序生成的姿态 PNG 或清洗后的底图 PNG 送到本机 ComfyUI 的输入目录。图生图仅接受本机 `PNG / JPEG / WebP`（≤ 20 MB、单边 ≤ 4096、≤ 1200 万像素，超 315 万像素等比预缩）或校验过的 `/images/<32位任务号>/(base|final).png` 成图引用（严格限制在 `JOBS` 目录内防止路径穿越），本机经 EXIF 方向校正、转 RGB 并清空 `.info` 元数据后重编码为纯净 PNG，绝不上传至任何外部服务。手动勾选保存迁移时，插件可在模型目录另存权重。导出的 JSON、复刻记录和底图/骨架 ZIP 可能包含描述、角色、触发词、模型相对文件名、底图与姿态，对外分享前请自行核查。API 或网页写稿显式选人物 LoRA 时，人物名及作品随简报交给写稿方；普通点选不会调用写稿服务。
 
-控制台的交互下载与自动社区查询相互独立。检测和下载由用户发起，可使用系统代理。网站账号在原站登录，控制台不提取浏览器 Cookie。授权下载仅把临时令牌放在对应官网首次 HTTPS 请求头，镜像和跳转不带令牌。请勿向外分享未核查的本地输出。DeepSeek 官方 API 写稿使用当前页面临时密钥或 DEEPSEEK_API_KEY 环境变量，不写入设置。AI 助手的 API 对话仅直连白名单官方端点（不读取环境代理），附加参考图缩至最长边 1280 并清除 EXIF 后仅随本轮发出；本机 Harness 在独立临时目录以只读无审批模式调用（支持 `auto` 智能分流、`draw` 出图、`search` 纯检索三种模式，并在输入与输出两侧拦截疑似密钥）；可选 `dsh-plugin/` 仅允许连接 `127.0.0.1` / `localhost` 回环地址并禁止重定向；Handy Voice 语音转写严格校验插件路径并在转写后立即清理临时 WAV。
+控制台的交互下载与自动社区查询相互独立。检测和下载由用户发起，可使用系统代理。网站账号在原站登录，控制台不提取浏览器 Cookie。授权下载仅把临时令牌放在对应官网首次 HTTPS 请求头，镜像和跳转不带令牌。网络检索仅访问白名单公共 API（`huggingface.co` / `hf-mirror.com`、`civitai.com` / `civitai.red`、`api.github.com`），多类型直连下载仅接受 `.safetensors` 与 `.gguf`（LoRA ≤ 2 GiB，其他底模/编码器 ≤ 64 GiB，拒绝 `.ckpt`/`.pth`/`.pt` 不可信 Pickle），落盘前校验文件头、磁盘空间与可用 SHA-256，绝不覆盖同名文件。远程开源工作流导入仅允许 HTTPS 白名单主机且限制 ≤ 5 MB，须经 `personal.decode` 与 `personal.store_flow` 校验；AI 辅助搭建的工作流同样须经白名单与 JSON 校验，并强制展示质量无法保障风险提示。ComfyUI 报错内联回传时仍执行凭据与本机绝对路径脱敏（仅保留缺失的模型裸文件名便于定位）。请勿向外分享未核查的本地输出。DeepSeek 官方 API 写稿使用当前页面临时密钥或 DEEPSEEK_API_KEY 环境变量，不写入设置。AI 助手的 API 对话仅直连白名单官方端点（不读取环境代理），附加参考图缩至最长边 1280 并清除 EXIF 后仅随本轮发出；本机 Harness 在独立临时目录以只读无审批模式调用（支持 `auto` 智能分流、`draw` 出图、`search` 纯检索、`customize` 工作台拓展定制四种模式，并在输入与输出两侧拦截疑似密钥）；可选 `dsh-plugin/` 仅允许连接 `127.0.0.1` / `localhost` 回环地址并禁止重定向；Handy Voice 语音转写严格校验插件路径并在转写后立即清理临时 WAV。
+
+## AI 自定义拓展模块与备份回滚边界
+
+通过 `/customize` 或对话添加的拓展模块全部持久化保存于本机 Git 忽略的 `output/artdesk/customizations/`（含 `state.json` 与不可变历史快照目录 `history/rev_*.json`，永久保留 `v0` 纯净基线），绝不修改工作台源码。所有模块必须通过服务端三重编译校验：HTML 经白名单解析并自动闭合未闭合标签（禁用 `<script>` / `<style>` / `<iframe>` / `<form>` / `on*` / 内联 `style` / 外链资源）、CSS 自动作用域锁定至 `[data-ext-id="<id>"] .extBody`（禁用 `@import` / `url()` / `position: fixed|sticky` / `100vw|100vh`）、JS 静态词法扫描并运行时遮蔽 `window` / `document` / `fetch` / `XMLHttpRequest` / `WebSocket` / `localStorage` / `eval` / `Function` 等全局对象，仅允许经受控 `(root, sdk)` 接口与独立命名空间本地存储（≤ 64 KB）运行。拓展模块与主工作台错误边界隔离，崩溃时卡片内直接提供一键回滚上一版与暂停按钮，并可通过 `?safe_ext=0` 进入无拓展安全模式。
 
 ## DeepSeek Harness 插件（`dsh-plugin/`）
 

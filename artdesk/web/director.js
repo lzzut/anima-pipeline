@@ -10,9 +10,11 @@ const director=(()=>{
  const FRAMEWORK_LABELS={artdesk:"画笺默认",search:"联网检索",custom:"自定义"};
  const SLASH_COMMANDS=[
   {cmd:"/draw",aliases:["/artdesk","/画"],args:true,desc:"显式进入出图/调图模块（可加 --search / --custom）"},
+  {cmd:"/customize",aliases:["/build","/ext","/拓展","/自定义"],args:true,desc:"让 AI 实时新增或修改工作台拓展模块（自动备份）"},
+  {cmd:"/rollback",aliases:["/undo-ext","/回滚"],args:false,desc:"立即回滚拓展到上一备份版本（可跟版本号或 list）"},
   {cmd:"/search",aliases:["/ask","/搜"],args:true,desc:"纯联网检索或问答（不触发出图、不改动工作台）"},
   {cmd:"/framework",aliases:["/框架"],args:true,desc:"切换或编辑提示词框架（artdesk / search / custom）"},
-  {cmd:"/status",aliases:["/状态"],args:false,desc:"查看当前工作台路线、画幅、骨架与框架（免调用模型）"}
+  {cmd:"/status",aliases:["/状态"],args:false,desc:"查看当前工作台路线、画幅、骨架与拓展版本（免额度）"}
  ];
  function loadFramework(){
   try{
@@ -44,7 +46,9 @@ const director=(()=>{
   if(!hit)return {kind:"auto",command:"",body:text,frameworkOverride:""};
   if(hit.cmd==="/status")return {kind:"local",command:"/status",body,frameworkOverride:""};
   if(hit.cmd==="/framework")return {kind:"local",command:"/framework",body,frameworkOverride:""};
+  if(hit.cmd==="/rollback")return {kind:"local",command:"/rollback",body,frameworkOverride:""};
   if(hit.cmd==="/search")return {kind:"search",command:"/search",body,frameworkOverride:""};
+  if(hit.cmd==="/customize")return {kind:"customize",command:"/customize",body,frameworkOverride:""};
   const flag=body.match(/^--(search|custom|artdesk)(?:\s+([\s\S]*))?$/i);
   if(flag){frameworkOverride=flag[1].toLowerCase();body=(flag[2]||"").trim()}
   return {kind:"draw",command:"/draw",body,frameworkOverride};
@@ -94,7 +98,7 @@ const director=(()=>{
    ...(schemaLines.length?schemaLines:lines.slice(-4))
   ].join("\n");
  }
- function sayTagged(tag,tagClass,message,style=""){
+ function sayTagged(tag,tagClass,message,style="",extraNode=null){
   const entry=document.createElement("p");entry.className=style;
   if(tag){
    const badge=document.createElement("span");
@@ -103,9 +107,20 @@ const director=(()=>{
    entry.append(badge);
   }
   entry.append(document.createTextNode(message));
+  if(extraNode){entry.append(document.createElement("br"),extraNode)}
   const log=$("messages");log.append(entry);log.scrollTop=log.scrollHeight;
   if(usable()&&style!=="welcome")dialogThread(true);
  }
+ const sampleFavMod={
+  v:1,intent:"customize",message:"已为你添加「常用词条收藏夹」到左栏拓展区，可随时一键回滚。",
+  extensions:[{
+   id:"prompt_favs",title:"常用词条收藏夹",summary:"保存并一键追加常用画风/光影词条",
+   slot:"ext_shelf",workspace:"all",
+   html:'<div class="ext-row"><input id="favInput" class="ext-input ext-grow" placeholder="输入常用词条，如：柔和逆光"><button id="favAdd" class="ext-btn ext-btn-primary">收藏</button></div><div id="favList" class="ext-row"></div><p class="ext-hint">点击词条一键追加到当前工作区提示词，独立保存于本机浏览器。</p>',
+   css:'.ext-row{margin-top:6px}.favChip{display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border-radius:7px;background:#eaf4ef;border:1px solid #c5ddd3;font-size:12px}',
+   js:'const KEY="items";const listEl=sdk.$("#favList");const inp=sdk.$("#favInput");function render(){listEl.replaceChildren();const items=sdk.store.get(KEY,["柔和逆光","胶片质感","景深虚化"]);items.forEach((txt,idx)=>{const wrap=sdk.el("span",{class:"favChip"},sdk.el("button",{class:"ext-btn",text:txt,onClick:()=>{sdk.setPrompt(txt,{append:true});sdk.toast("已追加："+txt)}}),sdk.el("button",{class:"ext-btn",text:"×",onClick:()=>{const next=items.filter((_,i)=>i!==idx);sdk.store.set(KEY,next);render()}}));listEl.append(wrap)});}sdk.$("#favAdd").addEventListener("click",()=>{const v=inp.value.trim();if(!v)return;const items=sdk.store.get(KEY,["柔和逆光","胶片质感","景深虚化"]);if(!items.includes(v)){sdk.store.set(KEY,[...items,v]);render()}inp.value=""});render();'
+  }]
+ };
  const examples={
   script:[
    {title:"A 摸 B 的头",say:"让 A 轻轻摸 B 的头，B 双手自然放下。",
@@ -122,7 +137,10 @@ const director=(()=>{
     plan:{"v":1,"edits":[{"effect":"ImageSharpen","set":{"sharpen_radius":1,"sigma":1,"alpha":0.35}}]}},
    {title:"保存常用互动",say:"给工作台加一个“双人击掌”按钮，以后一点就能摆好。",
     tip:"应用后在工作流设置下方找「双人击掌」。点它才会摆姿势；点旁边的 × 可移除。",
-    plan:{"v":1,"tools":[{"name":"双人击掌","people":2,"actions":[{"op":"highfive","a":"A","b":"B"}]}]}}
+    plan:{"v":1,"tools":[{"name":"双人击掌","people":2,"actions":[{"op":"highfive","a":"A","b":"B"}]}]}},
+   {title:"添加自定义拓展模块",say:"给工作台新增一个常用词条收藏夹拓展模块（自动备份，可随时回滚）。",
+    tip:"默认规整放入左栏拓展区；应用后可点顶栏「拓展 → 备份与回滚」一键退回上一版。",
+    plan:sampleFavMod}
   ],
   bridge:[
    {title:"直接出图（/draw 或语义触发）",say:"/draw 画一位银发女天文学家在夕阳下的海边天文台记录星轨，暖金逆光",
@@ -131,8 +149,12 @@ const director=(()=>{
     tip:"只做检索与问答，不会修改工作台或触发出图；不加命令纯提问同样会自动走检索。"},
    {title:"切换提示词框架（/framework）",say:"/framework search",
     tip:"可选 artdesk（画笺默认）、search（联网检索写稿）或 custom（自定义框架）；也可在底栏下拉切换。"},
+   {title:"实时新增拓展模块（/customize）",say:"/customize 帮我加一个常用词条收藏夹，点击即可追加到提示词",
+    tip:"无论接 API 还是 Harness 都可用；未说明位置时自动规整放入左栏拓展区，每次改动自动备份。"},
+   {title:"一键回滚备份（/rollback）",say:"/rollback",
+    tip:"本地即时回滚到上一版本（或 /rollback 0 回到纯净工作台、/rollback list 打开历史时间线），不消耗额度。"},
    {title:"查看当前状态（/status）",say:"/status",
-    tip:"本地即时返回路线、画幅、骨架与队列状态，不消耗模型额度。"}
+    tip:"本地即时返回路线、画幅、骨架、图生图、拓展版本与队列状态，不消耗模型额度。"}
   ],
   chat:[
    {title:"从一句话开始",say:"请生成一张图：成年女天文学家在海边天文台记录星轨，三分之二侧身。近处是暖色台灯，远处是蓝色海面。",
@@ -166,8 +188,28 @@ const director=(()=>{
   '人数 people 1..6，names 按编号顺序给出所有人的名字；单人姓名写进 idea。A..F 为固定角色身份，非从左到右。动作按顺序执行。A 摸 B 的头示例 '+JSON.stringify(examples.script[0].plan)+'。B 主动则交换 a、b。只针对明确要求的动作使用骨架：单人骨架支持 MOSS 系列、SDXL（ControlNet）与 Anima 2.9B（LLLite）共 10 条路线（单人画幅 768×1024，XL 另支持 896×1152）；多人（2–6 人）骨架仅支持 MOSS → Anima 2.9B（1152×896）。动作后需重写稿件。',
   'actions 是最多 24 条动作的数组。每条 op 与 a 必填。双人操作另填 b（不同于 a）：pat 摸头，talk 交谈，hands 牵手，highfive 击掌，gaze 对视，swap 换位。单人操作：show 指星，clear 清除互动并站立，pose 带 preset=standing|turn|waving|wave_right。move 可带 x 5..95、y 8..92（画面左上百分比，多人）、scale 0.32..1.25、layer=front|back、yaw -180..180、pitch -40..40（共享）。joint 带 joint 数字和 dx/dy/dz 各 -25..25（局部方向增量，向右/下/前为正，自动保持骨长）。0头，2/3/4自身右肩肘腕，5/6/7左肩肘腕，8/9/10右髋膝踝，11/12/13左髋膝踝。关闭姿态用 skeleton:false。',
   'edits 仅按当前 nodes 中的字符串 id 和可调 inputs 编辑，完整替换原修改（先合并要保留的 edits）；空数组恢复。例 [{"node":"7","set":{"steps":38,"cfg":4}},{"effect":"ImageSharpen","set":{"sharpen_radius":1,"sigma":1,"alpha":0.4}}]。已装载 LoRA 可微调 strength_model (0.1–1.35)、strength_clip (0–1.35)，不要替换文件。只可添加 ImageSharpen、ImageBlur（blur_radius、sigma）到成图端。不要猜节点 ID 或路径。seed 单独设整数 0..2147483646。',
-  '用户要增删工作台功能，用 tools 添加可重复的按钮，例 {"v":1,"tools":[{"name":"轻摸头","people":2,"actions":[{"op":"pat","a":"A","b":"B"}]}]}。按钮可含 actions、edits、people、seed 或 skeleton:false，不可嵌套。remove:["轻摸头"] 删除。超出已提供的能力时解释缺什么，并提出新增模块的具体实现需求，不能伪称完成。'
+  '用户要增删工作台功能，用 tools 添加可重复的按钮，例 {"v":1,"tools":[{"name":"轻摸头","people":2,"actions":[{"op":"pat","a":"A","b":"B"}]}]}。按钮可含 actions、edits、people、seed 或 skeleton:false，不可嵌套。remove:["轻摸头"] 删除。若用户需要新的界面模块、面板、计算器、对比器或工作流小工具，请返回 {"v":1,"intent":"customize",...}（必须遵循下方的四槽位排版与 SDK 规范）。'
  ].join("\n");
+ const CUSTOMIZE_RE=/\/customize|模块|拓展|小工具|新功能|功能面板|面板|插件|自定义工作台|加一个|加个|做一个|添加.*功能|回滚/i;
+ function buildCustomizeSpec(existing=[]){
+  return [
+   "【画笺拓展模块开发规范（必须严格遵守）】",
+   '输出格式：{"v":1,"intent":"customize","message":"简短中文说明","summary":"本次变更一句话摘要","extensions":[{"id":"snake_case_id","title":"模块名(≤28字)","summary":"一句话用途","slot":"ext_shelf","workspace":"all","html":"...","css":"...","js":"..."}]}',
+   '也支持移除：remove_extensions:["id或标题"]，或回滚：rollback:true / rollback_rev:0。',
+   "1) 槽位排版规范（防乱塞）：slot 仅允许 4 个值——ext_shelf（默认！用户未明确说明位置时必须选 ext_shelf，即左栏操作区上方折叠区）、prompt_assist（用户明确要求放提示词下方）、canvas_foot（用户明确要求放画布/成图下方）、quick_modal（用户明确要求放顶栏/弹窗）。workspace 可选 all / built / personal。",
+   "2) HTML 规范：禁止 <script>/<style>/<iframe>/<object>/<embed>/<form>/<link>/<meta>、禁止所有 on* 事件属性与内联 style=\"...\"（CSP 拦截）；请使用内置样式类 ext-row、ext-grid-2、ext-grow、ext-btn、ext-btn-primary、ext-input、ext-select、ext-hint、ext-badge、ext-thumb-grid。",
+   "3) CSS 规范：禁止 @import、url()、expression()、position:fixed/sticky、100vw/100vh、!important；系统会自动把你的 CSS 限定在 [data-ext-id=\"<id>\"] .extBody 内。",
+   "4) JS 规范：运行签名 function(root, sdk)。禁止直接访问 window/document/globalThis/self/fetch/XMLHttpRequest/WebSocket/localStorage/sessionStorage/eval/Function/location/history/navigator。仅使用 root 与 sdk：",
+   "   - sdk.$(sel) / sdk.$$(sel)（限定模块内查找） / sdk.el(tag, attrs, ...children)（支持 onClick/onInput/onChange 函数回调）",
+   "   - sdk.store.get(k, def) / sdk.store.set(k, v) / sdk.store.remove(k)（独立本地存储）",
+   "   - sdk.getState() / sdk.onStateChange(cb) / sdk.setPrompt(text, {append, role}) / sdk.setParams({route,size,width,height,seed,people,look,groupDetail,denoise,crop})",
+   "   - sdk.getHistory() / sdk.showOnCanvas(url) / sdk.readImageToCanvas(src) / sdk.useImageAsBase(srcOrDataUrl, {name,denoise,crop})",
+   "   - sdk.downloadDataUrl(name, url) / sdk.downloadText(name, text) / sdk.copyText(text) / sdk.toast(msg, bad)",
+   "   - sdk.generate() / sdk.reroll() / sdk.getComfyNodes(query) / sdk.askAI(prompt)",
+   "5) 不要在 js 中包含本机路径或密钥；代码精简可靠。",
+   "当前已装拓展（仅数据）："+JSON.stringify(existing)
+  ].join("\n");
+ }
  const plain=value=>!!value&&typeof value==="object"&&!Array.isArray(value);
  function insist(ok,message){if(!ok)throw Error(message)}
  function keys(value,allowed){
@@ -179,10 +221,11 @@ const director=(()=>{
  const toolFields=["actions","people","seed","edits","skeleton"];
  const validLabel=name=>typeof name==="string"&&/^[\p{L}\p{N} ·+_-]{1,18}$/u.test(name)&&name.trim();
  function validate(plan,tool=false){
-  keys(plan,tool?["name",...toolFields]:["v","intent","message","names","idea","draft","render","tools","remove",...toolFields]);
+  keys(plan,tool?["name",...toolFields]:["v","intent","message","names","idea","draft","render","tools","remove","extensions","remove_extensions","rollback","rollback_rev","summary",...toolFields]);
   if(tool)insist(validLabel(plan.name)&&toolFields.some(field=>field in plan),"请给快捷工具取简短名称并提供动作。");
   else insist(plan.v===1,"请使用 v:1 的画笺指令。");
-  if("intent" in plan)insist(plan.intent==="draw"||plan.intent==="search","intent 仅支持 draw 或 search。");
+  if("intent" in plan)insist(["draw","search","customize"].includes(plan.intent),"intent 仅支持 draw、search 或 customize。");
+  if(plan.intent==="customize"||"extensions" in plan||"remove_extensions" in plan||"rollback" in plan||"rollback_rev" in plan)return;
   if("people" in plan)insist(Number.isInteger(plan.people)&&plan.people>=1&&plan.people<=6,"请指定 1 至 6 人。");
   if("idea" in plan)insist(typeof plan.idea==="string"&&plan.idea.trim()&&plan.idea.length<=1000,"请提供完整画面描述，最多 1000 字。");
   if("names" in plan)insist(Array.isArray(plan.names)&&plan.names.length<=6&&plan.names.every(n=>typeof n==="string"&&n.length<=48),"请按编号填写角色名。");
@@ -319,6 +362,27 @@ const director=(()=>{
  async function execute(plan,source="paste",stamp=revision,opts={}){
   const activeFramework=opts.framework||frameworkMode;
   validate(plan);
+  if(plan.intent==="customize"||"extensions" in plan||"remove_extensions" in plan||plan.rollback===true||"rollback_rev" in plan){
+   insist(!waiting||source==="chat","正在处理其他任务。");
+   if(typeof extensions==="undefined")throw Error("拓展引擎尚未加载");
+   if(plan.rollback===true||"rollback_rev" in plan){
+    const targetRev="rollback_rev" in plan?Number(plan.rollback_rev):null;
+    const res=await extensions.rollback(targetRev);
+    return (plan.message?plan.message+"\n":"")+"已无损回滚至备份版本 v"+res.restored_to+"（原版本 v"+res.restored_from+" 仍保留在历史中）。";
+   }
+   const sourceLabel=opts.sourceLabel||(source==="paste"?"网页指令":source==="harness"?"外部指令桥":label());
+   const res=await extensions.applyChanges({
+    extensions:plan.extensions||[],
+    remove_extensions:plan.remove_extensions||[],
+    summary:plan.summary||"",
+    source:sourceLabel,
+    user_query:opts.userQuery||"",
+   });
+   const names=(res.modules||[]).filter(m=>m.enabled).map(m=>m.title).join("、")||"无";
+   const msg=(plan.message?plan.message+"\n":"")+"已保存备份 v"+res.prev_rev+" → 当前版本 v"+res.cursor_rev+"（启用模块："+names+"）。";
+   if(opts.withRollbackMeta)return {text:msg,prevRev:res.prev_rev,cursorRev:res.cursor_rev};
+   return msg;
+  }
   insist(!busy&&!editing&&(!waiting||source==="chat"),"正在处理其他任务。");
   const message=typeof plan.message==="string"?plan.message.slice(0,1400):"";
   if(Object.keys(plan).every(k=>["v","intent","message"].includes(k)))return message||"没有需要执行的操作。";
@@ -602,12 +666,31 @@ const director=(()=>{
   return response.reply;
  }
  async function handleLocalCommand(parsed){
+  if(parsed.command==="/rollback"){
+   if(typeof extensions==="undefined")return;
+   const arg=parsed.body.trim().toLowerCase();
+   if(arg==="list"||arg==="历史"){
+    extensions.open("history");
+    sayTagged("备份与回滚","local","已打开历史版本时间线，可一键切换到任意快照。");
+    return;
+   }
+   const rev=arg===""?null:(/^\d+$/.test(arg)?Number(arg):NaN);
+   if(rev!==null&&!Number.isInteger(rev)){
+    sayTagged("备份与回滚","local","用法：/rollback（回滚上一版）、/rollback <版本号>（如 /rollback 0）或 /rollback list","bad");
+    return;
+   }
+   const res=await extensions.rollback(rev);
+   sayTagged("备份与回滚","local","已回滚：v"+res.restored_from+" → v"+res.restored_to+"。原历史快照仍完整保留，随时可切回。");
+   return;
+  }
   if(parsed.command==="/status"){
    const f=stateForm();
+   const extState=typeof extensions!=="undefined"?extensions.contextSummary():{cursor_rev:0,modules:[]};
    const lines=[
     "路线："+(f.route||"未选")+" · 模式："+(studioTools.personal()?"我的工作流":"画笺工作流"),
-    "画幅："+f.size+" · 人数："+f.people+" · 骨架："+(f.skeleton?"已启用":"未启用"),
+    "画幅："+f.size+" · 人数："+f.people+" · 骨架："+(f.skeleton?"已启用":"未启用")+" · 图生图："+(f.img2img?("已启用（重绘 "+Number(f.img2img.denoise).toFixed(2)+"）"):"未启用"),
     "提示词框架："+FRAMEWORK_LABELS[frameworkMode]+(frameworkMode==="custom"&&!customFramework.trim()?"（尚未填写）":""),
+    "拓展版本：v"+extState.cursor_rev+"（"+extState.modules.filter(m=>m.enabled).length+" 个已启用模块）",
     "出图权限："+(channel==="harness"?($("allowQueue").checked&&$("chatRender").checked?"对话直出已开启":"仅预览/手动出图"):($("chatRender").checked?"对话直出已开启":"仅写稿预览"))
    ];
    sayTagged("工作台状态","local",lines.join("\n"));
@@ -647,9 +730,10 @@ const director=(()=>{
    await handleLocalCommand(parsed);
    return;
   }
-  const query=parsed.kind==="draw"||parsed.kind==="search"?parsed.body:rawQuery;
+  const query=parsed.kind==="draw"||parsed.kind==="search"||parsed.kind==="customize"?parsed.body:rawQuery;
   if(!query&&!photo){
-   sayTagged("命令提示","local",parsed.kind==="draw"?"请在 /draw 后描述想画的内容，例：/draw 夕阳海边的银发少女":"请在 /search 后输入想查的问题，例：/search Anima 2.9B 推荐步数","bad");
+   const hint=parsed.kind==="customize"?"请在 /customize 后描述想要的新功能，例：/customize 加一个常用词条收藏夹":parsed.kind==="draw"?"请在 /draw 后描述想画的内容，例：/draw 夕阳海边的银发少女":"请在 /search 后输入想查的问题，例：/search Anima 2.9B 推荐步数";
+   sayTagged("命令提示","local",hint,"bad");
    return;
   }
   const effectiveFw=parsed.frameworkOverride||frameworkMode;
@@ -675,24 +759,49 @@ const director=(()=>{
    }
    const data=await context();
    insist(stamp===revision&&snapshot===same(),"工作台状态已变化。");
+   const wantCustomize=parsed.kind==="customize"||CUSTOMIZE_RE.test(query);
+   const extSummary=typeof extensions!=="undefined"?extensions.contextSummary():{cursor_rev:0,modules:[]};
+   const extSpec=wantCustomize||extSummary.modules.length?("\n"+buildCustomizeSpec(extSummary.modules)):"";
    let guidance;
-   if(studioTools.personal()){
-    guidance="你正在用户自有工作流中。仅提供手动可用的建议或提示词，不执行画笺模板、动作和出图。只返回 JSON，格式为 {\"v\":1,\"intent\":\"search\",\"message\":\"给用户的文字\"}。";
+   if(parsed.kind==="customize"){
+    guidance="你是画笺工作台拓展工程师。请根据用户需求输出单个 v:1, intent:\"customize\" JSON 对象，严格遵守下方规范。不要执行出图或修改个人工作流提示词。\n"+buildCustomizeSpec(extSummary.modules);
+   }else if(studioTools.personal()){
+    guidance="你正在用户自有工作流中。不得篡改用户手填提示词或自动出图。若用户只是问答或建议，返回 {\"v\":1,\"intent\":\"search\",\"message\":\"给用户的文字\"}；若用户要求为工作台新增/修改/移除/回滚拓展模块，请按下方规范返回 {\"v\":1,\"intent\":\"customize\",...}。\n"+buildCustomizeSpec(extSummary.modules);
    }else{
     const modeNote=parsed.kind==="draw"?
      "\n【当前为显式 /draw 出图模块】请直接按画笺出图/调图指令输出 JSON（intent:\"draw\"）。":
-     "\n【当前为智能语义分流模式】若用户只是搜索、查资料、问答或闲聊，只返回 {\"v\":1,\"intent\":\"search\",\"message\":\"回答\"}；若要求出图、改图、摆姿势或调节点，返回含 \"intent\":\"draw\" 的画笺指令。";
+     "\n【当前为智能语义分流模式】若用户只是搜索、查资料、问答或闲聊，只返回 {\"v\":1,\"intent\":\"search\",\"message\":\"回答\"}；若要求新增/修改/移除/回滚工作台功能模块，返回含 \"intent\":\"customize\" 的拓展 JSON；若要求出图、改图、摆姿势或调节点，返回含 \"intent\":\"draw\" 的画笺指令。";
     const fwNote=effectiveFw==="search"?
      "\n【框架偏好：联网检索】写稿与回答可先联网查证设定。":
      effectiveFw==="custom"&&customFramework.trim()?
      "\n【框架偏好：用户自定义】整理 idea 时优先尊重用户自定义框架风格："+customFramework.trim().slice(0,600):"";
-    guidance=template(data)+modeNote+fwNote;
+    guidance=template(data)+modeNote+fwNote+extSpec;
    }
+   const askMode=parsed.kind==="customize"?"customize":parsed.kind;
    const allowWeb=(parsed.kind==="auto"&&channel==="harness")||(effectiveFw==="search"&&channel==="harness");
-   const reply=await ask(guidance+"\n最近对话："+JSON.stringify(feed.slice(-6))+"\n本轮用户："+(query||"参照附件生成一张同类画面。"),photo,{mode:parsed.kind,allowWeb});
+   const reply=await ask(guidance+"\n最近对话："+JSON.stringify(feed.slice(-6))+"\n本轮用户："+(query||"参照附件生成一张同类画面。"),photo,{mode:askMode,allowWeb});
    insist(stamp===revision&&snapshot===same(),"设定已改变，模型回复未自动应用。");
+   const isCust=reply.intent==="customize"||"extensions" in reply||"remove_extensions" in reply||reply.rollback===true||"rollback_rev" in reply;
+   if(isCust){
+    const outcome=await execute(reply,"chat",stamp,{userQuery:rawQuery,sourceLabel:label(),withRollbackMeta:true});
+    if(stamp!==revision)return;
+    const textOut=typeof outcome==="object"?outcome.text:outcome;
+    let btn=null;
+    if(typeof outcome==="object"&&Number.isInteger(outcome.prevRev)){
+     btn=document.createElement("button");
+     btn.type="button";btn.className="msgRollback";
+     btn.textContent="↩ 立即回滚到 v"+outcome.prevRev;
+     btn.onclick=guard(async()=>{
+      const rb=await extensions.rollback(outcome.prevRev);
+      sayTagged("备份与回滚","local","已回滚到 v"+rb.restored_to+"。");
+     });
+    }
+    feed.push({user:rawQuery,assistant:textOut});feed=feed.slice(-6);
+    sayTagged("工作台拓展 · 已备份","",textOut,"",btn);
+    return;
+   }
    const onlyMsg=Object.keys(reply).every(k=>["v","intent","message"].includes(k));
-   if(parsed.kind==="auto"&&(reply.intent==="search"||onlyMsg)){
+   if((parsed.kind==="auto"||studioTools.personal())&&(reply.intent==="search"||onlyMsg)){
     const answer=typeof reply.message==="string"&&reply.message.trim()?reply.message:"收到。";
     feed.push({user:rawQuery,assistant:answer});feed=feed.slice(-6);
     sayTagged("智能分流 · 问答","search",answer);
@@ -877,5 +986,9 @@ const director=(()=>{
  }
  function reset(){previous=null;edits=[];bound="";sync()}
  function statusSummary(){return {harness:hasClient(),api:!!prefs,apiModel:prefs?.model||""}}
- return {init,tune,reset,updateDock,open,statusSummary};
+ async function askText(promptText){
+  const reply=await ask('仅以 JSON 返回文本结果：{"v":1,"intent":"search","message":"结果"}\n'+String(promptText||""),"",{mode:"search",allowWeb:false});
+  return typeof reply.message==="string"?reply.message:JSON.stringify(reply);
+ }
+ return {init,tune,reset,updateDock,open,statusSummary,askText};
 })();

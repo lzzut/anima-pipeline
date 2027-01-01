@@ -224,7 +224,9 @@ const wordBank=(()=>{
   if(row?.awaitingActor){pending();$("liveText").textContent="选择一位人物后自动加载匹配的 LoRA。";return}
   if(!row||row.blocked){pending();$("liveText").textContent=row?.blocked||"请检查所选工作流和人物 LoRA";return}
   try{
-   const result=await api("preview",{form});
+   const previewForm={...form};
+   delete previewForm.img2img;
+   const result=await api("preview",{form:previewForm});
    if(requestId!==snapshotId)return;
    live=result.prompts;
    $("pairHint").hidden=!result.recipe.interaction;

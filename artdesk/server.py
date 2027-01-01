@@ -18,8 +18,8 @@ import httpx
 
 from . import bridge, harness
 from .ai import assistant, conversation, voice
-from .core import authoring, engine, export, lexicon, offline, palette, required_actors, roster
-from .media import catalog, gallery, imports, node_edits, personal, runtime, sources, upscale
+from .core import authoring, customizations, engine, export, lexicon, offline, palette, required_actors, roster
+from .media import catalog, gallery, img2img, imports, net_search, node_edits, personal, runtime, sources, upscale
 from .pose import pose_files, skeleton
 
 STATIC = Path(__file__).parent / "web"
@@ -127,7 +127,10 @@ def options():
                 people={}, moods=lexicon.MOODS, interactions=lexicon.INTERACTIONS, featured=cards, cast_routes=cast_routes,
                 looks=bridge.studio.stage_looks.choices(), lookStages=sorted(bridge.studio.stage_looks.SUPPORTED),
                 resources=engine.resources(), defaults=engine.DEFAULTS,
-                routes=[dict(id=profile.id,title=profile.title,stages=profile.stages,xl=profile.requires_character_lora)
+                customizations=customizations.public_summary(STATE),
+                officialTemplatesUrl=net_search.OFFICIAL_TEMPLATES_URL,
+                routes=[dict(id=profile.id,title=profile.title,stages=profile.stages,xl=profile.requires_character_lora,
+                             sources=net_search.ROUTE_SOURCES.get(profile.id,[]))
                         for profile in profiles])
 
 
@@ -177,7 +180,7 @@ def dispatch(action,data):
         return skeleton.render_pose_png(data.get("pose"),data.get("width"),data.get("height"))
     if action in ("list_flows","import_flow","inspect_flow","export_flow","run_flow"):
         url=runtime.local_url(config["url"])
-        packet=personal.request(action,data,url,STATE/"workflows")
+        packet=personal.request(action,data,url,STATE/"workflows",jobs_dir=JOBS,directory=directory,sources_meta=STATE/"workflow_sources.json")
         if action=="run_flow":
             return start_task("render",lambda job,update:runtime.render(job,update,packet,url,JOBS))
         return packet
@@ -199,13 +202,14 @@ def dispatch(action,data):
             live_info=None
         if complete:
             try:
-                packet=engine.make(form,inventory,directory,draft=data.get("draft"),info=live_info)
+                packet=engine.make(form,inventory,directory,draft=data.get("draft"),info=live_info,jobs_dir=JOBS)
             except ValueError:
                 if data.get("draft"):
                     raise
         if packet is None:
             profile=bridge.studio.routes.get_profile(form.get("route"))
             packet={"graph":engine.template(profile),"recipe":{}}
+        packet.pop("_files",None)
         packet=tuned(packet,form,data)
         return {"nodes":node_edits.describe(packet["graph"]), "compiled":"prompts" in packet,
                 "prompts":packet.get("prompts")}
@@ -221,6 +225,51 @@ def dispatch(action,data):
         return voice.transcribe(data)
     if action=="chat":
         return assistant.send(data)
+    if action=="customizations":
+        op=data.get("op","list")
+        with LOCK:
+            if op=="list":
+                return customizations.public_summary(STATE)
+            if op=="detail":
+                return customizations.module_detail(STATE,data.get("id"))
+            if op=="apply":
+                return customizations.apply_changes(STATE,data)
+            if op=="rollback":
+                target=data.get("rev")
+                return customizations.rollback(STATE,None if target is None else target)
+            if op in ("toggle","move","delete"):
+                return customizations.manage_module(STATE,op,data)
+        raise ValueError("不支持的拓展操作")
+    if action=="ext_nodes":
+        query=str(data.get("query") or "").strip().lower()
+        url_value=config.get("url","")
+        live_info=None
+        if url_value:
+            local=runtime.local_url(url_value)
+            with LOCK:
+                cached=node_cache.get(local)
+            if cached and cached[1]:
+                live_info=cached[1]
+            else:
+                with httpx.Client(trust_env=False,timeout=8) as client:
+                    reply=client.get(local+"/object_info")
+                    reply.raise_for_status()
+                    live_info=reply.json()
+        if not isinstance(live_info,dict):
+            return {"nodes":[]}
+        rows=[]
+        for name,spec in live_info.items():
+            if not isinstance(spec,dict):
+                continue
+            cat=str(spec.get("category") or "")
+            if query and query not in name.lower() and query not in cat.lower():
+                continue
+            req=(spec.get("input") or {}).get("required") or {}
+            opt=(spec.get("input") or {}).get("optional") or {}
+            rows.append({"name":name,"category":cat,"inputs":list(req.keys())[:10],"optional":list(opt.keys())[:6]})
+            if len(rows)>=40:
+                break
+        return {"nodes":rows}
     if action=="gallery":
         return gallery.index(directory,JOBS)
     if action=="gallery_delete":
@@ -250,10 +299,63 @@ def dispatch(action,data):
             return item.copy()
     if action=="network":
         site=data["site"]
-        result=sources.probe(site)
+        result=sources.probe_github() if site=="github" else sources.probe(site)
         with LOCK:
             network[site]=(time.monotonic(),result)
         return result
+    if action=="net_probe":
+        result=sources.probe_all()
+        now=time.monotonic()
+        with LOCK:
+            for key_site,val in result.items():
+                network[key_site]=(now,val)
+        return result
+    if action=="net_search":
+        now=time.monotonic()
+        with LOCK:
+            cached_probes={k:v[1] for k,v in network.items() if now-v[0]<=600}
+        return net_search.search_assets(data,directory=directory,state_dir=STATE,probes=cached_probes)
+    if action=="import_remote_flow":
+        return net_search.import_remote_workflow(data,STATE/"workflows",sources_meta_path=STATE/"workflow_sources.json")
+    if action=="workflow_ai_helper":
+        result=net_search.build_workflow_prompt(data,directory=directory)
+        if data.get("op")=="import_json":
+            stored=personal.store_flow(STATE/"workflows",result["name"],result["content"])
+            return {"id":stored["id"],"name":result["name"],"disclaimer":result["disclaimer"]}
+        return result
+    if action=="download_asset":
+        site=str(data.get("site") or "")
+        if site not in SUPPORTED:
+            raise ValueError("仅支持从 Hugging Face 或 Civitai 下载权重文件。")
+        kind=str(data.get("kind") or "")
+        if kind not in sources.ASSET_FOLDERS:
+            raise ValueError("不支持的权重下载类型。")
+        token=str(data.get("token") or "").strip()
+        with LOCK:
+            probe_entry=network.get(site)
+        fresh=bool(probe_entry and time.monotonic()-probe_entry[0]<=600)
+        report=probe_entry[1] if fresh else {}
+        if token and (not fresh or not report.get("origin_ok")):
+            raise ValueError("使用访问令牌前必须先检测对应原站并确认可达；令牌不会发给镜像。")
+        root=catalog.model_root(directory)
+        if not root:
+            raise ValueError("下载前请先在右上角小齿轮填写 ComfyUI 安装目录。")
+        prefer=str(data.get("prefer") or "auto")
+        filename=str(data.get("filename") or "").strip()
+        expected_sha=str(data.get("expected_sha256") or "").strip()
+        def transfer_asset(job,update):
+            update("正在连接下载源")
+            def progress(size,total):
+                update(f"已下载 {size/1048576:.1f} MiB"+(f" / {total/1048576:.1f} MiB" if total else ""))
+            res=sources.download_asset(
+                site,kind,data.get("target"),model_root=root,filename=filename,
+                token=token,origin_ok=bool(report.get("origin_ok")),
+                prefer=prefer,expected_sha256=expected_sha,progress=progress,
+            )
+            with LOCK:
+                node_cache.clear()
+            return res
+        return start_task("download",transfer_asset)
     if action=="download":
         site=data["site"]
         with LOCK:
@@ -301,11 +403,12 @@ def dispatch(action,data):
         def write(job,update):
             update("等待 DeepSeek 返回分段草稿")
             reply=runtime.write_api(instruction,secret,config["model"])
-            created = engine.make(form,inventory,directory,draft=reply,info=live_info)
+            created = engine.make(form,inventory,directory,draft=reply,info=live_info,jobs_dir=JOBS)
+            created.pop("_files", None)
             created["recipe"]["model"] = config["model"]
             return created
         return start_task("write",write)
-    result=tuned(engine.make(form,inventory,directory,draft=data.get("draft"),info=live_info),form,data)
+    result=tuned(engine.make(form,inventory,directory,draft=data.get("draft"),info=live_info,jobs_dir=JOBS),form,data)
     if result["recipe"]["writer"] == "api":
         with LOCK:
             source = tasks.get(data.get("writer_job"), {})
@@ -316,8 +419,12 @@ def dispatch(action,data):
             else:
                 result["recipe"]["writer"] = "manual-or-edited"
     if action=="preview":
-        if data.get("export") and result["recipe"].get("skeleton"):
-            result["pose_bundle"] = skeleton.package(result)
+        extra_files = result.pop("_files", None) or {}
+        if data.get("export") and (result["recipe"].get("skeleton") or extra_files):
+            bundle_files = dict(extra_files)
+            if result["recipe"].get("skeleton"):
+                bundle_files.update(skeleton.controls(result["recipe"]["skeleton"], *result["recipe"].get("base_size", result["recipe"]["size"])))
+            result["pose_bundle"] = img2img.package_bundle(result["graph"], bundle_files)
         return result
     if action=="render":
         url=runtime.local_url(config["url"])
@@ -371,10 +478,18 @@ class Handler(BaseHTTPRequestHandler):
             path=self.path.split("?")[0]
             if path in ("/pose-wave.png", "/pose-duo.png", "/pose-pat.png", "/pose-group.png"):
                 return self.send_data(200,(STATIC/path[1:]).read_bytes(),"image/png")
-            if path in ("/","/index.html","/style.css","/app.js","/wordbank.js","/skeleton.js","/album.js","/model_drop.js","/director.js","/dictation.js","/studio_tools.js"):
+            if path in ("/","/index.html","/style.css","/app.js","/wordbank.js","/skeleton.js","/album.js","/model_drop.js","/director.js","/dictation.js","/studio_tools.js","/extensions.js","/net_search.js"):
                 file = path[1:] or "index.html"
                 kind={"html":"text/html","css":"text/css","js":"application/javascript"}[file.split(".")[-1]]
                 return self.send_data(200,(STATIC/file).read_bytes(),kind+"; charset=utf-8")
+            if path=="/api/customizations.css":
+                return self.send_data(200,customizations.compiled_css(STATE).encode("utf-8"),"text/css; charset=utf-8")
+            ext_js=re.fullmatch(r"/api/ext/([a-z][a-z0-9_]{1,47})\.js",path)
+            if ext_js:
+                try:
+                    return self.send_data(200,customizations.compiled_module_js(STATE,ext_js[1]).encode("utf-8"),"application/javascript; charset=utf-8")
+                except ValueError:
+                    return self.send_data(404,{"error":"拓展模块不存在或已暂停"})
             photo=re.fullmatch(r"/gallery/([a-f0-9]{32})/(thumb|preview|full)",path)
             if photo:
                 try:
@@ -425,9 +540,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.receive_model()
             size=int(self.headers.get("Content-Length","0"))
             limit=3_500_000 if self.path in ("/api/chat","/api/harness_chat","/api/voice_text") else 1_000_000
-            if self.path=="/api/upscale":
+            if self.path in ("/api/upscale","/api/preview","/api/render","/api/export_flow","/api/run_flow","/api/nodes"):
                 limit=28_000_000
-            if self.path=="/api/import_flow":
+            if self.path in ("/api/import_flow","/api/workflow_ai_helper"):
                 limit=10_000_000
             if not 1 <= size <= limit:
                 raise ValueError("请求过大或为空")

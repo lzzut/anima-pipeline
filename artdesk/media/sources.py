@@ -1,7 +1,7 @@
 """Hugging Face / Civitai 网络来源探测与 LoRA 限域下载；不访问浏览器凭据或 cookie。"""
 from __future__ import annotations
 
-import hashlib, json, math, os, re, tempfile
+import hashlib, json, math, os, re, shutil, tempfile
 from contextlib import suppress
 from itertools import islice
 from pathlib import Path
@@ -9,13 +9,34 @@ from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit
 
 import httpx
 
+from . import classify, imports
+
 MAX_BYTES = 600 * 1024 * 1024
+MAX_LORA_ASSET_BYTES = 2 * 1024 * 1024 * 1024
+MAX_MODEL_ASSET_BYTES = imports.MAX_SIZE
 MAX_HEADER = 8 * 1024 * 1024
 MAX_RANK = 1024
 MAX_REDIRECTS = 5
 PROBE_TIMEOUT = 4.0
 DOWNLOAD_TIMEOUT = httpx.Timeout(10.0, connect=10.0, read=60.0, write=30.0)
 _EXT = ".safetensors"
+_ASSET_EXTS = (".safetensors", ".gguf")
+_DISK_MARGIN = 64 * 1024 * 1024
+ASSET_FOLDERS = {
+    "character": "loras/characters",
+    "style": "loras/styles",
+    "loras": "loras/characters",
+    "diffusion_models": "diffusion_models",
+    "checkpoints": "checkpoints",
+    "text_encoders": "text_encoders",
+    "vae": "vae",
+    "controlnet": "controlnet",
+    "model_patches": "model_patches",
+    "upscale_models": "upscale_models",
+    "clip_vision": "clip_vision",
+}
+_LORA_KINDS = {"character", "style", "loras"}
+_GITHUB_PROBE = "https://api.github.com/rate_limit"
 _SITE = {
     "hf": {"origin": "huggingface.co", "mirror": "hf-mirror.com", "probe": "/api/models?limit=1",
            "hosts": {"huggingface.co", "hf-mirror.com", "cdn-lfs.huggingface.co", "cdn-lfs.hf-mirror.com",
@@ -284,3 +305,211 @@ def _validate_lora(path, size):
         if (down is None or up is None or len(down) != len(up) or len(down) not in (2, 4) or down[0] != up[1]
                 or not 1 <= down[0] <= MAX_RANK or any(x <= 0 for x in down + up)):
             raise ValueError("LoRA 张量不是成对受支持的低秩结构，已拒绝。")
+
+
+def probe_github() -> dict:
+    origin_ok, reason = _probe(_GITHUB_PROBE)
+    if origin_ok:
+        msg = "GitHub API 可达，可实时检索开源工作流与节点插件仓库。"
+    elif reason == "restricted":
+        msg = "GitHub API 暂时限流或拒绝访问，仍可使用内置节点清单与 HF/Civitai 检索。"
+    else:
+        msg = "GitHub API 暂不可达（如需检索开源仓库请检查系统代理）；内置清单仍可用。"
+    return {"origin_ok": origin_ok, "mirror_ok": False, "origin": _GITHUB_PROBE, "mirror": "", "message": msg}
+
+
+def probe_all() -> dict:
+    return {"hf": probe("hf"), "civitai": probe("civitai"), "github": probe_github()}
+
+
+def _safe_asset_name(name, kind):
+    if not isinstance(name, str) or not name or name.startswith(".") or name.endswith((" ", ".")):
+        raise ValueError("仅支持安全的 .safetensors / .gguf 文件名，已拒绝。")
+    if len(name) > 210 or re.search(r'[<>:"/\\|?*\x00-\x1f\x7f]', name):
+        raise ValueError("文件名含非法字符，已拒绝。")
+    low = name.lower()
+    if low.endswith((".ckpt", ".pth", ".pt", ".bin", ".pkl", ".pickle")):
+        raise ValueError("为防止反序列化代码执行，暂不支持直接下载 .ckpt/.pth/.pt/.bin 文件；请仅下载 SafeTensors 或 GGUF，或回官方页面核验后手动放入对应目录。")
+    ext = next((item for item in _ASSET_EXTS if low.endswith(item)), "")
+    if not ext:
+        raise ValueError("仅支持安全的 .safetensors 或 .gguf 权重文件，已拒绝。")
+    stem = name[:-len(ext)]
+    if stem.split(".")[0].strip().upper() in _WIN_RESERVED:
+        raise ValueError("文件名属于系统保留名称，已拒绝。")
+    if ext == ".gguf" and kind not in ("diffusion_models", "text_encoders"):
+        raise ValueError("GGUF 格式仅允许下载到 diffusion_models 或 text_encoders 目录。")
+    return name
+
+
+def _hf_asset_target(target, kind):
+    try:
+        p = urlsplit(target.strip()) if isinstance(target, str) else None
+    except ValueError:
+        p = None
+    host = (p.netloc or "").lower() if p else ""
+    parts = [unquote(x) for x in p.path.split("/")[1:]] if p else []
+    if not (p and p.scheme == "https" and host in ("huggingface.co", "hf-mirror.com")
+            and not p.query and not p.fragment
+            and len(parts) >= 5 and parts[2] in ("resolve", "blob")
+            and re.fullmatch(r"[A-Za-z0-9._-]{1,64}", parts[3])
+            and all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}", x) for x in parts[:2])
+            and all(_valid_seg(x) for x in parts[4:])):
+        raise ValueError("仅支持 Hugging Face 或 hf-mirror.com 的标准权重链接（resolve/blob）。")
+    rev = parts[3]
+    path = "/" + "/".join(quote(x, safe="") for x in (*parts[:2], "resolve", rev, *parts[4:]))
+    return {
+        "origin": "https://huggingface.co" + path,
+        "mirror": "https://hf-mirror.com" + path,
+        "name": _safe_asset_name(parts[-1], kind),
+    }
+
+
+def _civ_asset_target(target, kind, filename=""):
+    spec = _civ_target(target)
+    if filename:
+        spec["name"] = _safe_asset_name(filename, kind)
+    else:
+        spec["name"] = _safe_asset_name(spec["name"], kind)
+    return spec
+
+
+def _validate_asset_file(path, size, name, kind):
+    if kind in _LORA_KINDS and name.lower().endswith(".safetensors"):
+        try:
+            _validate_lora(path, size)
+            return
+        except ValueError as err:
+            with open(path, "rb") as fh:
+                _, header = imports.read_header(fh, name, size)
+            lowered = {k.lower() for k in (header or {}) if k != "__metadata__"}
+            if classify.detect_lora(lowered) in ("lora", "locon", "lycoris"):
+                return
+            raise err
+    with open(path, "rb") as fh:
+        imports.read_header(fh, name, size)
+
+
+def _fetch_asset(site, url, official, name, kind, token, root, max_bytes, expected_sha, progress):
+    cfg, tmp, expected = _site(site), None, expected_sha
+    try:
+        for hop in range(MAX_REDIRECTS + 1):
+            auth = {"Authorization": f"Bearer {token}"} if official and token and hop == 0 else {}
+            with _client(DOWNLOAD_TIMEOUT) as client, client.stream("GET", url, headers=auth) as resp:
+                if official and expected is None:
+                    expected = _sha(resp.headers, resp.status_code == 200)
+                if resp.status_code in (301, 302, 303, 307, 308):
+                    if hop == MAX_REDIRECTS:
+                        raise ValueError("重定向次数过多，已中止下载。")
+                    url = _redirect(url, resp.headers.get("location"), cfg)
+                    continue
+                if resp.status_code != 200:
+                    hint = _HTTP_HINT.get(resp.status_code, "请核对官网链接、版本和权限，或稍后重试；不要用镜像绕过。")
+                    raise ValueError(f"{'原站' if official else '镜像'}下载失败（HTTP {resp.status_code}）：{hint}")
+                raw_len = resp.headers.get("content-length")
+                if raw_len is not None and (not raw_len.strip().isdigit() or int(raw_len) > max_bytes):
+                    limit_mb = max_bytes / (1024 * 1024)
+                    label = f"{limit_mb / 1024:.0f} GiB" if limit_mb >= 1024 else f"{limit_mb:.0f} MiB"
+                    raise ValueError(f"文件大小无效或超过 {label} 限制，已中止下载。")
+                declared = int(raw_len) if raw_len is not None else None
+                free_bytes = shutil.disk_usage(root).free
+                if declared is not None and free_bytes < declared + _DISK_MARGIN:
+                    raise ValueError("目标磁盘剩余空间不足（需至少预留 64 MiB 缓冲），已中止下载。")
+                if free_bytes < _DISK_MARGIN:
+                    raise ValueError("目标磁盘剩余空间不足，已中止下载。")
+                fd, tmp = tempfile.mkstemp(prefix=".asset-", suffix=".part", dir=root)
+                hasher, count = hashlib.sha256(), 0
+                with os.fdopen(fd, "wb") as out:
+                    for chunk in resp.iter_bytes(chunk_size=1024 * 1024):
+                        count += len(chunk)
+                        if count > max_bytes:
+                            raise ValueError("文件超出允许大小上限，已中止下载。")
+                        hasher.update(chunk)
+                        out.write(chunk)
+                        if progress and chunk:
+                            progress(count, declared or 0)
+                if (declared is not None and count != declared) or count == 0:
+                    raise ValueError("下载数据不完整或为空，请重试。")
+                break
+        _validate_asset_file(tmp, count, name, kind)
+        digest = hasher.hexdigest()
+        if expected is not None and digest != expected:
+            raise ValueError("文件 SHA-256 与校验值不一致，已删除并中止下载。")
+        final = root / name
+        if os.path.lexists(final):
+            raise ValueError("目标文件已存在，为避免覆盖已中止下载。")
+        os.replace(tmp, final)
+        tmp = None
+        return {"filename": name, "kind": kind, "sha256": digest, "size": count,
+                "source": cfg["origin" if official else "mirror"]}
+    except (httpx.InvalidURL, UnicodeError):
+        raise ValueError("下载地址无效，已中止。") from None
+    except httpx.HTTPError:
+        raise _Unreachable() from None
+    except OSError:
+        raise ValueError("写入目标目录失败，请检查磁盘空间和目录权限。") from None
+    finally:
+        if tmp is not None:
+            with suppress(OSError):
+                os.unlink(tmp)
+
+
+def download_asset(site, kind, target, *, model_root, filename="", token="", origin_ok=False,
+                   prefer="auto", expected_sha256="", progress=None) -> dict:
+    _site(site)
+    if kind not in ASSET_FOLDERS:
+        raise ValueError("不支持的下载类型。")
+    if prefer not in ("auto", "mirror", "origin"):
+        raise ValueError("不支持的下载源策略。")
+    token = "" if token is None else token
+    if not isinstance(token, str) or len(token) > 1024 or any(not 33 <= ord(c) <= 126 for c in token.strip()):
+        raise ValueError("访问令牌格式无效，请重新复制本机只读令牌。")
+    token = token.strip()
+    if token and (token.startswith("sk-") or (site == "civitai" and token.startswith("hf_"))):
+        raise ValueError("请检查令牌所属站点，不能使用其他平台的密钥。")
+    if token and not origin_ok:
+        raise ValueError("使用访问令牌前必须先检测原站成功；令牌不会发送给镜像。")
+    expected_sha = None
+    if expected_sha256:
+        cleaned = str(expected_sha256).strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", cleaned):
+            raise ValueError("expected_sha256 必须是 64 位十六进制摘要。")
+        expected_sha = cleaned
+    spec = _hf_asset_target(target, kind) if site == "hf" else _civ_asset_target(target, kind, filename=filename)
+    name = _safe_asset_name(spec["name"], kind)
+    try:
+        base = Path(model_root).resolve(strict=True)
+    except (OSError, TypeError, RuntimeError):
+        raise ValueError("模型根目录无效或不存在，请先在右上角小齿轮配置 ComfyUI 目录。") from None
+    destination = (base / ASSET_FOLDERS[kind]).resolve()
+    if not destination.is_relative_to(base):
+        raise ValueError("下载目录不在本机模型目录内，已拒绝。")
+    destination.mkdir(parents=True, exist_ok=True)
+    if os.path.lexists(destination / name):
+        raise ValueError("目标文件已存在，已拒绝覆盖。")
+    if progress is not None and not callable(progress):
+        raise ValueError("progress 必须是可调用回调。")
+    max_bytes = MAX_LORA_ASSET_BYTES if kind in _LORA_KINDS else MAX_MODEL_ASSET_BYTES
+    if token:
+        attempts = [(spec["origin"], True)]
+    elif prefer == "origin":
+        attempts = [(spec["origin"], True)]
+    elif prefer == "mirror":
+        attempts = [(spec["mirror"], False), (spec["origin"], True)]
+    elif origin_ok:
+        attempts = [(spec["origin"], True), (spec["mirror"], False)]
+    else:
+        attempts = [(spec["mirror"], False), (spec["origin"], True)]
+    last_unreachable = False
+    for url, official in attempts:
+        try:
+            result = _fetch_asset(site, url, official, name, kind, token if official else "",
+                                  destination, max_bytes, expected_sha, progress)
+            result["file"] = (Path(ASSET_FOLDERS[kind]) / name).as_posix()
+            return result
+        except _Unreachable:
+            last_unreachable = True
+            if token and official:
+                raise ValueError("无法连接原站；使用访问令牌时不会改用镜像，请检查系统代理后重试。") from None
+    if last_unreachable:
+        raise ValueError("无法连接所选下载源，请检查网络或系统代理，或切换镜像/原站重试。")
+    raise ValueError("下载未完成。")

@@ -18,10 +18,18 @@ def local_url(url):
     return "http://127.0.0.1:" + str(parsed.port)
 
 
+_MODEL_ABS_PATH_RE = re.compile(
+    r"(?:[A-Za-z]:[\\/]|/(?:home|Users|root|opt|var|mnt|media|srv|workspace|data)/)"
+    r"[^\r\n\"'<>|*?]*?[\\/]([^\\/\r\n\"'<>|*?]+\.(?:safetensors|gguf|ckpt|pt|pth|bin))\b",
+    re.I,
+)
+
+
 def redacted(message):
     message = str(message)
     if authoring._contains_credential(message) or re.search(r"(?i)\b(?:cookie|authorization|api[_ -]?key|password|secret|token)\b\s*[:=]",str(message)):
         return "敏感字段已隐藏，请检查对应服务的授权状态"
+    message = _MODEL_ABS_PATH_RE.sub(lambda m: "[本机目录] · " + m.group(1), message)
     if authoring._contains_local_path(message):
         return "本机路径已隐藏，请在 ComfyUI 本机查看详细信息"
     line = re.sub(r"(?i)https?://\S+", "[位置已隐藏]", message)
@@ -131,6 +139,9 @@ def render(job, update, data, url, output):
         update("核验 ComfyUI、节点与模型")
         info = client.get(url + "/object_info").json()
         control = data.get("recipe",{}).get("skeleton")
+        extra_files = dict(data.pop("_files", None) or {})
+        files = {}
+        mask_names = set()
         if control:
             problem = skeleton.availability(
                 info,
@@ -140,10 +151,17 @@ def render(job, update, data, url, output):
             )
             if problem:
                 raise ValueError(problem)
-            files=skeleton.controls(control,*data["recipe"].get("base_size",data["recipe"]["size"]))
+            pose_files = skeleton.controls(control,*data["recipe"].get("base_size",data["recipe"]["size"]))
+            for name,content in pose_files.items():
+                files[name] = content
+                if name != control["image"]:
+                    mask_names.add(name)
+        for name, content in extra_files.items():
+            files[name] = content
+        if files:
             reload_nodes=set()
             for name,content in files.items():
-                loader="LoadImage" if name==control["image"] else "LoadImageMask"
+                loader="LoadImageMask" if name in mask_names else "LoadImage"
                 if loader not in info:
                     raise ValueError("缺少节点："+loader)
                 known=info[loader]["input"]["required"]["image"]
@@ -157,7 +175,7 @@ def render(job, update, data, url, output):
             raise ValueError("；".join(missing[:4]))
         cli._ensure_idle(client, url)
         folder.mkdir(parents=True)
-        if control:
+        if files:
             for name,content in files.items():
                 (folder/name).write_bytes(content)
         if data.get("recipe"):
